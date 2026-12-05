@@ -281,7 +281,7 @@ fn symbol_table_errors_are_not_reads() {
             count: 4
         })
     );
-    // A NOBITS table has no bytes and so no symbols.
+    // A section of another type (here NOBITS) is not a symbol table, whatever it holds.
     let mut img = Img::new(&[S::default(); 3]);
     img.ty = SHT_NOBITS;
     assert_eq!(
@@ -609,6 +609,19 @@ fn xindex_reads_the_shndx_section() {
                 expected: 16
             }]
         );
+
+        // More words than symbols is a size mismatch too.
+        let mut long = Img::new(&[S::default(), xindex(1), global(1)]);
+        long.shndx = Some(vec![0, 3, 0, 0, 0]);
+        let bytes = long.build(&spec);
+        assert_eq!(
+            Elf::parse(&bytes).unwrap().symbol_violations(),
+            vec![Violation::ShndxSizeMismatch {
+                section: 4,
+                got: 20,
+                expected: 12
+            }]
+        );
     }
 }
 
@@ -772,6 +785,26 @@ fn local_after_first_global_is_reported() {
                 index: 3
             }]
         );
+        // Several non-local symbols below `sh_info`: the first only.
+        let mut img = Img::new(&[S::default(), global(1), global(1), local(1)]);
+        img.info = 3;
+        assert_eq!(
+            violations(&spec, &img),
+            vec![
+                Violation::NonLocalBeforeInfo {
+                    section: 1,
+                    index: 1
+                },
+                Violation::LocalAfterFirstNonLocal {
+                    section: 1,
+                    index: 3
+                }
+            ]
+        );
+        // Symbol 0 is the null symbol and is never judged by order, even with `sh_info` 0.
+        let mut img = Img::new(&[S::default(), global(1)]);
+        img.info = 0;
+        assert_eq!(violations(&spec, &img), Vec::new());
         // A local exactly at `sh_info` is late; a non-local just below it is early.
         let mut img = Img::new(&[S::default(), local(1), local(1)]);
         img.info = 2;
