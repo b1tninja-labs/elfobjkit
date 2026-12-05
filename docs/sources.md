@@ -263,3 +263,44 @@ still only as checked as the gABI's field order allows (`measure.wsl` confirms t
 - Where E23 is silent: padding after the last descriptor may run past the end (the last note may be unpadded) and is clamped; the name's padding running past the end is an error only through the descriptor check (descriptor start beyond the end is an error even for descsz 0).
 - Each note advances at least 12 bytes; fewer than 12 bytes left is Error::Truncated{need:12,have}; a name or descriptor leaving the bytes is Error::OutOfBounds ("note name"/"note descriptor", offsets relative to the walked bytes); the first error ends the walk (the iterator then returns None). More than Limits::max_notes notes gives Error::TooMany{what:"notes",count:max+1,cap}. No allocation depends on a file field; sizes are u32 widened to u64 with checked sums.
 - Unit 0 passed to Notes::new reads as 4 (not a divisor).
+
+### Build notes: dynamic section and hash table
+
+- E25, E2: dynamic entries are read at tag 0 and value 4 (ELF32, 8 bytes) or tag 0 and value 8 (ELF64, 16 bytes), derived like
+  the rest of E2. The tag is signed (sign-extended from 32 bits in ELF32); the value is kept as one u64 for both `d_val` and
+  `d_ptr` and the tag says which it means. `sh_entsize` of a `SHT_DYNAMIC` section is not consulted.
+- E25: the array is taken from the first `SHT_DYNAMIC` section; if there is none, or its bytes cannot be read, from the first
+  `PT_DYNAMIC` segment. The walk ends at the first `DT_NULL` (not counted as an entry, its value ignored) or at the end of the
+  bytes (violation `DynamicNotTerminated`; bytes after the last whole entry are `DynamicTrailingBytes`). More than
+  `max_dynamic_entries` entries before a `DT_NULL` is `Error::TooMany` (the caps table says never truncate silently); exactly
+  the cap is allowed. The count is found by one bounded walk when the value is built.
+- A2 / tag kinds: tags 0 to 30 and 32 to 34 are named and typed from the table column (SYMBOLIC, TEXTREL, BIND_NOW, NULL are
+  "ignored"). Tag 31 is not in the table: unnamed, kind Unspecified. 32 is named PREINIT_ARRAY (address); the constants
+  `DT_ENCODING` and `DT_PREINIT_ARRAY` are both 32. The even/odd rule (even = address, odd = value) is applied from 32 through
+  `DT_HIOS` inclusive (the text: values at or above DT_ENCODING and below DT_LOOS, plus the whole LOOS..HIOS range) and from
+  `DT_LOPROC` through `DT_HIPROC` inclusive; the gap between HIOS and LOPROC, negatives and anything above HIPROC are
+  Unspecified. Reading chosen: "do not follow these rules" for tags below ENCODING and in the HIOS..LOPROC gap means no rule.
+  OS and processor tags beyond the table stay raw and unnamed.
+- E25: `DT_FLAGS` keeps all 64 bits; the five named bits are the gABI's; bits above 0x10 are "unnamed" (the GNU DT_FLAGS_1 and
+  such are in the missing Linux extensions and are not named).
+- E25, E27: RELA/REL/JMPREL/INIT_ARRAY/FINI_ARRAY/PREINIT_ARRAY are returned as `AddrSize { addr, size: Option, entsize: Option }`
+  and DT_INIT/DT_FINI as the address; nothing is mapped, checked or applied. First entry with a tag wins for duplicates (RPATH
+  and RUNPATH both returned; the RUNPATH-wins rule is the caller's).
+- E25 strings: `DT_STRTAB` is a virtual address. The table is `DT_STRSZ` bytes at that address, which must lie entirely inside
+  the file-backed part (`p_vaddr .. p_vaddr + p_filesz`) of ONE `PT_LOAD` (first qualifying segment wins; memsz is not used);
+  file offset = `p_offset + (addr - p_vaddr)`, all checked in u64, then range-checked against the buffer. Non-LOAD segments never
+  map. A string index at or past `DT_STRSZ` is `BadStringIndex`, a string unterminated inside `DT_STRSZ` is `Unterminated`
+  (even if a NUL follows in the file); each DT_NEEDED item is its own Result, so one bad entry does not hide the others. The
+  table is mapped once per `needed()` call, not per entry. Choice (not stated by the gABI): the whole STRSZ range must be
+  mapped, not just the start; a hostile STRSZ larger than the segment therefore refuses every string.
+- E26: the table is `nbucket`, `nchain`, buckets, chains in 4-byte words in the file byte order for both classes; the section
+  (or, via `DT_HASH`, the mapped range of 8 + 4 * (nbucket + nchain) bytes) must hold all of them or it is `Truncated` (computed
+  in u64, no allocation). Lookup takes a caller closure `is_match(symbol_index)` (the symbol table is M3's `sym.*`, not this
+  type's), computes `elf_hash % nbucket` with `checked_rem` (nbucket 0 gives None, no division), asks at most `nchain`
+  candidates, stops at STN_UNDEF, and stops after asking a candidate whose chain index is at or past nchain. A bucket value at or past nchain is
+  still passed to the closure once (the caller's symbol table bounds it).
+- E26 `elf_hash`: the C function stops at NUL, so does ours. The gABI types h as `unsigned long`; we use 32-bit wrapping
+  arithmetic (the table words are 32 bits and the result must be portable). The two readings differ only if `(h << 4) + c`
+  exceeds 32 bits (e.g. h = 0x0fffffff, c = 0xff), which short ordinary names never reach. Unverified against real files.
+  Test vectors are hand-evaluated in the test comments ("", a, ab, abc, abcdefg, abcdefgh, NUL stop, z, zz) and were
+  cross-checked by running the printed C function in a scratch script.
