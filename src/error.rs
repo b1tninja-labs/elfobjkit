@@ -79,6 +79,21 @@ pub enum Error {
         /// The number of sections.
         count: u64,
     },
+    /// A string lookup was asked of a section that is not `SHT_STRTAB` (E10, E17); the type is kept.
+    NotStringTable {
+        /// The section's `sh_type`.
+        sh_type: u32,
+    },
+    /// A symbol table was asked of a section that is neither `SHT_SYMTAB` nor `SHT_DYNSYM` (E10); the type is kept.
+    NotSymbolTable {
+        /// The section's `sh_type`.
+        sh_type: u32,
+    },
+    /// A section the lookup needs is not there: no `sh_link` string table, or no `SHT_SYMTAB_SHNDX` for an escape.
+    MissingSection {
+        /// What was needed.
+        what: &'static str,
+    },
 }
 
 impl fmt::Display for Error {
@@ -133,6 +148,13 @@ impl fmt::Display for Error {
                     "{what} index {index} is not below the section count {count}"
                 )
             }
+            Self::NotStringTable { sh_type } => {
+                write!(f, "section of type {sh_type} is not a string table")
+            }
+            Self::NotSymbolTable { sh_type } => {
+                write!(f, "section of type {sh_type} is not a symbol table")
+            }
+            Self::MissingSection { what } => write!(f, "no {what} section"),
         }
     }
 }
@@ -225,5 +247,73 @@ pub enum Violation {
         section: u64,
         /// `"ELF header"`, `"program header table"` or `"section header table"`.
         what: &'static str,
+    },
+    /// A string table's first byte is not NUL (E17); an empty table is exempt.
+    StringTableFirstByte {
+        /// The section.
+        section: u64,
+    },
+    /// A string table's last byte is not NUL (E17); an empty table is exempt.
+    StringTableLastByte {
+        /// The section.
+        section: u64,
+    },
+    /// A symbol table's `sh_entsize` is 0 or is not the structure size; the structure size is used (E9, E18).
+    SymbolEntsize {
+        /// The section.
+        section: u64,
+        /// `sh_entsize` in the file.
+        got: u64,
+        /// The structure size of the class (16 or 24, derived, E2).
+        expected: u64,
+    },
+    /// A symbol table's size is not a multiple of the entry size; `tail` bytes are left over and not read (E9, E18).
+    SymbolPartialTail {
+        /// The section.
+        section: u64,
+        /// The bytes after the last whole entry.
+        tail: u64,
+    },
+    /// Symbol 0 is not the all-zero undefined symbol (E18).
+    SymbolFirstNotNull {
+        /// The section.
+        section: u64,
+    },
+    /// `sh_info` of a symbol table is above the symbol count (E13).
+    SymbolInfoBeyondTable {
+        /// The section.
+        section: u64,
+        /// `sh_info` in the file.
+        info: u32,
+    },
+    /// A `STB_LOCAL` symbol at or after the index `sh_info` names as the first non-local (E13, E18). The first one only.
+    LocalAfterFirstNonLocal {
+        /// The section.
+        section: u64,
+        /// The symbol index.
+        index: u64,
+    },
+    /// A non-local symbol before the index `sh_info` names as the first non-local (E13, E18). The first one only.
+    NonLocalBeforeInfo {
+        /// The section.
+        section: u64,
+        /// The symbol index.
+        index: u64,
+    },
+    /// An extended section-index word is not 0 for a symbol whose `st_shndx` is not the escape (E19). The first only.
+    ShndxWordNotZero {
+        /// The `SHT_SYMTAB_SHNDX` section.
+        section: u64,
+        /// The symbol index.
+        index: u64,
+    },
+    /// An extended section-index section does not hold one word per symbol of its table (E19).
+    ShndxSizeMismatch {
+        /// The `SHT_SYMTAB_SHNDX` section.
+        section: u64,
+        /// Its size in bytes.
+        got: u64,
+        /// Four bytes per symbol of the linked table.
+        expected: u64,
     },
 }
