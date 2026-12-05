@@ -427,7 +427,10 @@ fn report(run: &Run) -> String {
         if r.refusal.is_some() {
             continue;
         }
-        for k in &r.file_keys {
+        let mut keys: Vec<&String> = r.file_keys.iter().collect();
+        keys.sort();
+        keys.dedup();
+        for k in keys {
             let e = file_counts.entry(k).or_default();
             e.0 += 1;
             if e.1.len() < 3 {
