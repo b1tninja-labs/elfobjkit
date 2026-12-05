@@ -254,14 +254,14 @@ fn rel_links_resolve() {
             let shs = elf.section_headers().unwrap();
             assert_eq!(shs.get(1).unwrap().sh_type, SHT_SYMTAB);
             assert_eq!(shs.get(2).unwrap().sh_type, SHT_PROGBITS);
-            assert!(elf.violations().is_empty(), "clean");
+            assert_eq!(elf.relocation_violations(), Vec::new(), "clean");
 
             // 0 means no section (a dynamic relocation section has no target).
             let img = with_reloc_section(&spec, rela, &e, 1, 0);
             let (elf, sh) = reloc_section(&img);
             let rs = elf.relocations(&sh).unwrap().unwrap();
             assert_eq!((rs.symbol_table, rs.target), (Some(1), None));
-            assert!(elf.violations().is_empty(), "clean");
+            assert_eq!(elf.relocation_violations(), Vec::new(), "clean");
 
             // Index 3 (the section itself) and 0.
             let img = with_reloc_section(&spec, rela, &e, 0, 3);

@@ -312,6 +312,9 @@ impl<'a> Elf<'a> {
         if let Ok(shs) = self.section_headers() {
             self.section_rules(&shs, &mut v);
         }
+        v.extend(self.string_table_violations());
+        v.extend(self.symbol_violations());
+        v.extend(self.relocation_violations());
         v
     }
 

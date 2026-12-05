@@ -41,9 +41,22 @@ fn plain(offset: usize, size: u64) -> Sh {
     }
 }
 
+/// The M2 violations only: the fixtures here have symbol, relocation and string sections that are not shaped for the
+/// M3 checks (zero `sh_entsize`), which have their own rows and tests.
+fn m2_only(v: Vec<Violation>) -> Vec<Violation> {
+    v.into_iter()
+        .filter(|x| {
+            let n = format!("{x:?}");
+            !["Symbol", "Relocation", "StringTable", "Shndx"]
+                .iter()
+                .any(|p| n.starts_with(p))
+        })
+        .collect()
+}
+
 fn violations(spec: &Spec, shs: &[Sh]) -> Vec<Violation> {
     let img = spec.build(&[], shs, DATA + 0x200);
-    Elf::parse(&img).unwrap().violations()
+    m2_only(Elf::parse(&img).unwrap().violations())
 }
 
 #[test]
@@ -580,7 +593,7 @@ fn link_interpreted_per_type() {
         // SHN_UNDEF (0) means no linked section.
         assert_eq!(elf.linked_section(&get(8)), None);
         assert_eq!(elf.info_section(&get(8)), None);
-        assert_eq!(elf.violations(), Vec::new());
+        assert_eq!(m2_only(elf.violations()), Vec::new());
     }
 }
 
@@ -625,7 +638,7 @@ fn link_out_of_range_is_a_violation_and_absent() {
         assert_eq!(elf.info_section(&t.get(2).unwrap()), None);
         assert_eq!(elf.linked_section(&t.get(2).unwrap()), Some(1));
         assert_eq!(
-            elf.violations(),
+            m2_only(elf.violations()),
             vec![
                 Violation::LinkOutOfRange {
                     section: 1,
