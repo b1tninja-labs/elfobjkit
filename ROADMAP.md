@@ -25,7 +25,7 @@ every derived structure size and offset (E2), the note padding unit (A3), the ab
 | M1 (done 2026-12-04) | Identification and the ELF header for both classes and byte orders, with hostile-input bounds | `ident.*`, `ehdr.*`, `hostile.noio`, `hostile.counts`, `hostile.overflow` |
 | M2 (done 2026-12-05) | Program headers and section headers, section bytes, names, groups, compressed-section headers | `phdr.*`, `shdr.*`, `hostile.divzero`, `hostile.truncate` |
 | M3 (done 2026-12-05) | String tables, symbols, relocation entries, notes, the dynamic section, the SysV hash, section bytes for `dwarfkit` | `str.*`, `sym.*`, `rel.*`, `note.*`, `dyn.*`, `hash.*`, `debug.*`, `hostile.loops`, `hostile.alloc` |
-| M4 | Measurement against real ELF files (Arch Linux under WSL), refusals reviewed, mutation record | `measure.*` |
+| M4 (done 2026-12-05) | Measurement against real ELF files (Arch Linux under WSL), refusals reviewed, mutation record | `measure.*` |
 
 M0 is done: the gABI was read in full and the psABI parts it needed in part. What it did not settle is in
 `docs/sources.md` "Not found" (the Linux and GNU extensions) and "Unverified".
@@ -87,10 +87,10 @@ M0 is done: the gABI was read in full and the psABI parts it needed in part. Wha
 | [ok] | `hostile.loops`: every walk (notes, dynamic entries, hash chains, group members, string scans) ends within the input and within its cap on any bytes, including one that makes no progress (M3) | docs/sources.md | `hostile::degenerate_notes_dynamic_and_hash_terminate` |
 | [ok] | `hostile.truncate`: truncating a valid hand-built file at every structure boundary and flipping each byte of the ident, the headers and the first entries never panics, through every public reader (headers, sections, symbols, notes, dynamic) (M2) | docs/sources.md | `hostile::truncation_and_bitflip_sweep_never_panics` |
 | [open] | `hostile.alloc`: no field sizes an allocation before it is checked against the buffer and a cap; crafted counts fail with an error, not an abort. A counting allocator needs `unsafe` and cannot live in this crate: the proof is a separate non-published probe crate, as in `vhdkit-allocprobe` (owner decision D7) (M3) | docs/sources.md | `hostile::crafted_counts_and_lengths_error_without_allocating` |
-| [open] | `measure.wsl`: gated on `ELFREADER_REAL_DIR`, every ELF file under a directory (the Arch WSL distribution's `/usr/bin` and `/usr/lib` reached through `\\wsl$`, or a copy outside the repository) parses with its headers, sections, symbols and dynamic table read, and `e_ehsize`, `e_phentsize` and `e_shentsize` equal the derived structure sizes; nothing is copied into the repository, and the run is skipped loudly when the variable is unset (M4) | docs/sources.md "Real files" | `real::every_elf_file_in_the_directory_reads`; `real::entry_sizes_match_the_derived_structure_sizes` |
-| [open] | `measure.notes`: the note padding unit (`note.padding`) is settled by reading the notes of the real files with both readings and keeping the one that consumes every section exactly (M4) | E23 | `real::note_padding_reading_consumes_real_sections_exactly` |
-| [open] | `measure.refusals`: a hard refusal that no real file needs is a bug (the `pekit` lesson): every file refused in the real run is listed with its reason and either justified in `docs/sources.md` or turned into a reported violation (M4) | docs/sources.md | `real::refusals_in_the_real_run_are_justified` |
-| [open] | `measure.mutation`: a row becomes `[ok]` only when its test was seen to fail with the behaviour broken once and passed again after the revert; the mutation record for each closed row is kept in `ROADMAP.md`'s notes (M4) | AGENTS.md invariant 5 | `real::mutation_record_exists_for_every_closed_row` |
+| [ok] | `measure.wsl`: gated on `ELFREADER_REAL_DIR`, every ELF file under a directory (the Arch WSL distribution's `/usr/bin` and `/usr/lib` reached through `\\wsl$`, or a copy outside the repository) parses with its headers, sections, symbols and dynamic table read, and `e_ehsize`, `e_phentsize` and `e_shentsize` equal the derived structure sizes; nothing is copied into the repository, and the run is skipped loudly when the variable is unset (M4) | docs/sources.md "Real files" | `real::every_elf_file_in_the_directory_reads`; `real::entry_sizes_match_the_derived_structure_sizes` |
+| [ok] | `measure.notes`: the note padding unit (`note.padding`) is settled by reading the notes of the real files with both readings and keeping the one that consumes every section exactly: **4 bytes, in ELF64 as well; the gABI's 8 is not what real files do** (14,803 of 14,866 ELF64 note sources on `/usr/lib` and all 8,745 on `/usr/bin` are 4-only; none is 8-only) (M4) | E23 | `real::note_padding_reading_consumes_real_sections_exactly` |
+| [ok] | `measure.refusals`: a hard refusal that no real file needs is a bug (the `pekit` lesson): every file refused in the real run is listed with its reason and either justified in `docs/sources.md` or turned into a reported violation (M4) | docs/sources.md | `real::refusals_in_the_real_run_are_justified` |
+| [ok] | `measure.mutation`: a row becomes `[ok]` only when its test was seen to fail with the behaviour broken once and passed again after the revert; the mutation record for each closed row is kept in `ROADMAP.md`'s notes (M4) | AGENTS.md invariant 5 | `real::mutation_record_exists_for_every_closed_row` |
 
 ## Mutation record
 
@@ -193,36 +193,36 @@ Build notes: notes (M3, 2026-12-05; built by a subagent in its own worktree, mer
 
 | Row | Mutation | Failed tests |
 |---|---|---|
-| note.entry | namesz and descsz words swapped | 7 failed, 0 survived |
-| note.entry | type read at offset 4 instead of 8 | 7 failed |
-| note.entry | name starts at +8 instead of +12 | 8 failed |
-| note.entry | trailing NUL not removed from name | 7 failed |
-| note.entry | any last byte removed from name | note_without_name_is_valid |
-| note.entry | descriptor one byte short | 7 failed |
-| note.entry | name returned with its padding | 7 failed |
-| note.padding | padding rounds down | 7 failed |
-| note.padding | padding adds a full unit when already aligned | 5 failed |
-| note.padding | Gabi ELF32 gives 8 | 7 failed |
-| note.padding | Gabi ELF64 gives 4 | 6 failed |
-| note.padding | name padding ignored | 7 failed |
-| note.padding | descriptor padding ignored | 7 failed |
-| note.padding | unit 0 treated as 8 | an_error_ends_the_walk_and_unit_zero_means_four |
-| note.padding | Bytes8 gives 4 | padding_unit_4_reads_the_next_note, padding_unit_8_reads_the_next_note |
-| note.walk | end at remaining<=1 instead of 0 | walk_always_makes_progress |
-| note.walk | header minimum 11 | walk_ends_at_the_section_end |
-| note.walk | header minimum 13 (<= 12) | 3 failed |
-| note.walk | cap off by one | walk_always_makes_progress |
-| note.walk | cap never checked | walk_always_makes_progress |
-| note.walk | TooMany count off by one | walk_always_makes_progress |
-| note.walk | seen not incremented | walk_always_makes_progress |
-| note.walk | error does not end the walk | 4 failed |
-| note.walk | position never advances | 9 failed |
-| note.walk | slice end one short / one long | 9 / 8 failed |
-| note.walk | name out of range not an error | overlong_name_or_desc_stops_the_walk |
-| note.walk | descriptor out of range not an error | overlong_name_or_desc_stops_the_walk |
-| note.walk | trailing padding past the end is an error | walk_ends_at_the_section_end |
-| note.walk | position not clamped to the end | survived: equivalent (remaining uses saturating_sub, behaviour identical) |
-| note.walk | pad sum with wrapping add | survived: equivalent (sizes are u32, cannot wrap in u64) |
+| `note.entry` | namesz and descsz words swapped | 7 failed, 0 survived |
+| `note.entry` | type read at offset 4 instead of 8 | 7 failed |
+| `note.entry` | name starts at +8 instead of +12 | 8 failed |
+| `note.entry` | trailing NUL not removed from name | 7 failed |
+| `note.entry` | any last byte removed from name | note_without_name_is_valid |
+| `note.entry` | descriptor one byte short | 7 failed |
+| `note.entry` | name returned with its padding | 7 failed |
+| `note.padding` | padding rounds down | 7 failed |
+| `note.padding` | padding adds a full unit when already aligned | 5 failed |
+| `note.padding` | Gabi ELF32 gives 8 | 7 failed |
+| `note.padding` | Gabi ELF64 gives 4 | 6 failed |
+| `note.padding` | name padding ignored | 7 failed |
+| `note.padding` | descriptor padding ignored | 7 failed |
+| `note.padding` | unit 0 treated as 8 | an_error_ends_the_walk_and_unit_zero_means_four |
+| `note.padding` | Bytes8 gives 4 | padding_unit_4_reads_the_next_note, padding_unit_8_reads_the_next_note |
+| `note.walk` | end at remaining<=1 instead of 0 | walk_always_makes_progress |
+| `note.walk` | header minimum 11 | walk_ends_at_the_section_end |
+| `note.walk` | header minimum 13 (<= 12) | 3 failed |
+| `note.walk` | cap off by one | walk_always_makes_progress |
+| `note.walk` | cap never checked | walk_always_makes_progress |
+| `note.walk` | TooMany count off by one | walk_always_makes_progress |
+| `note.walk` | seen not incremented | walk_always_makes_progress |
+| `note.walk` | error does not end the walk | 4 failed |
+| `note.walk` | position never advances | 9 failed |
+| `note.walk` | slice end one short / one long | 9 / 8 failed |
+| `note.walk` | name out of range not an error | overlong_name_or_desc_stops_the_walk |
+| `note.walk` | descriptor out of range not an error | overlong_name_or_desc_stops_the_walk |
+| `note.walk` | trailing padding past the end is an error | walk_ends_at_the_section_end |
+| `note.walk` | position not clamped to the end | survived: equivalent (remaining uses saturating_sub, behaviour identical) |
+| `note.walk` | pad sum with wrapping add | survived: equivalent (sizes are u32, cannot wrap in u64) |
 
 30 mutations: 28 failed a named test, 2 survived and are equivalent mutants. Note: the first run showed "position never advances" and "error does not end the walk" as aborting the test binary by memory exhaustion (detected but not by a named test); collect() in the tests is now bounded (take(5000)) so they fail by assertion.
 
@@ -266,6 +266,19 @@ with every byte set to four values, in all four class and byte-order combination
 |---|---|---|
 | `hostile.loops` | note cap check removed; note cap loosened by 1000; dynamic cap check removed; hash chain bound widened by 1000; `nbucket` used as a divisor without a check | `degenerate_notes_dynamic_and_hash_terminate` (and the sweep for the divisor) |
 | `hostile.truncate` | note slice and `Rd::arr` made to index instead of `get` | `truncation_and_bitflip_sweep_never_panics`, `m3_readers_survive_truncation_and_bit_flips`, `degenerate_notes_dynamic_and_hash_terminate` |
+
+M4 (2026-12-05). The measurement harness `tests/real.rs` was built by a subagent in its own worktree; the coordinator extended it with
+the M3 readers and the note-padding hand walk, and reran it. Mutations, all failed:
+
+| Row | Mutation | Failed tests |
+|---|---|---|
+| `measure.wsl` | the derived ELF64 program header size changed from 56 to 54 in the harness | `entry_sizes_match_the_derived_structure_sizes` (1459 mismatches on `/usr/bin`); the always-on `entry_size_checks_fail_on_a_wrong_derived_size` checks the helper functions |
+| `measure.notes` | the 4-byte padding unit made 8 | `note_padding_reading_consumes_real_sections_exactly` (the 4-byte reading no longer errs less than the gABI reading) |
+| `measure.refusals` | the empty `PT_INTERP` segment fix removed, run over the Go test data | `refusals_in_the_real_run_are_justified` (2 unjustified access errors) |
+| `measure.mutation` | the `hostile.noio` line removed from this record | `mutation_record_exists_for_every_closed_row` |
+
+Results of the runs are in `docs/sources.md`, "Real files". The first mutation-record test also found that the notes subagent had written its
+row ids without backticks; they were corrected.
 
 ## Hostile-input caps
 

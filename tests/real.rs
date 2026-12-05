@@ -122,6 +122,167 @@ fn osabi_label(o: u8) -> String {
     }
 }
 
+/// A note walk done by hand over raw bytes, independent of the crate: the position after the last whole note read with
+/// padding unit `unit`, and whether a note's sizes ran past the end. `Some(exact)` says the walk ended exactly at the end.
+fn raw_note_walk(bytes: &[u8], msb: bool, unit: u64) -> bool {
+    let rd = |o: usize| -> Option<u64> {
+        let a: [u8; 4] = bytes.get(o..o + 4)?.try_into().ok()?;
+        Some(u64::from(if msb {
+            u32::from_be_bytes(a)
+        } else {
+            u32::from_le_bytes(a)
+        }))
+    };
+    let pad = |n: u64| n.div_ceil(unit) * unit;
+    let mut pos = 0u64;
+    let len = bytes.len() as u64;
+    while pos < len {
+        let p = usize::try_from(pos).unwrap_or(usize::MAX);
+        let (Some(ns), Some(ds)) = (rd(p), rd(p.saturating_add(4))) else {
+            return false;
+        };
+        pos = pos.saturating_add(12 + pad(ns) + pad(ds));
+    }
+    pos == len
+}
+
+/// The M3 readers over one file: notes (both padding readings, settled against a raw walk), symbols, relocations, the
+/// dynamic section and strings, and the hash table. Anything that errors is a failure, recorded with the file name.
+#[allow(clippy::too_many_lines)]
+fn analyze_m3(elf: &Elf<'_>, r: &mut FileResult) {
+    use elfreader::note::NotePadding;
+    let msb = elf.header.ident.data == Data::Msb;
+    let class = match elf.header.ident.class {
+        Class::Elf32 => "ELF32",
+        Class::Elf64 => "ELF64",
+    };
+    let mut note_sources: Vec<(String, Vec<u8>)> = Vec::new();
+    if let Ok(shs) = elf.section_headers() {
+        for (i, sh) in (0u32..).zip(shs.iter()) {
+            if sh.sh_type == elfreader::shdr::SHT_NOTE {
+                if let Ok(b) = elf.section_bytes(&sh) {
+                    note_sources.push((format!("section #{i}"), b.to_vec()));
+                }
+            }
+            match elf.relocations(&sh) {
+                Ok(Some(rs)) => {
+                    r.item_keys.push(("relocation sections".into(), 1));
+                    r.item_keys
+                        .push(("relocation entries".into(), rs.len() as u64));
+                    for rel in rs.iter() {
+                        let _ = (rel.r_type, rel.symbol);
+                    }
+                }
+                Ok(None) => {}
+                Err(e) => r.failures.push(format!("relocations #{i}: {e}")),
+            }
+            if sh.sh_type == elfreader::shdr::SHT_HASH {
+                match elf.sysv_hash(&sh) {
+                    Ok(Some(h)) => {
+                        r.item_keys.push(("SysV hash tables".into(), 1));
+                        let _ = h.lookup(b"main", |_| false);
+                    }
+                    Ok(None) => {}
+                    Err(e) => r.failures.push(format!("sysv_hash #{i}: {e}")),
+                }
+            }
+        }
+    }
+    if let Ok(phs) = elf.program_headers() {
+        for (i, ph) in (0u32..).zip(phs.iter()) {
+            if ph.p_type == elfreader::phdr::PT_NOTE {
+                if let Ok(b) = elf.segment_bytes(&ph) {
+                    note_sources.push((format!("segment #{i}"), b.to_vec()));
+                }
+            }
+        }
+    }
+    for (what, bytes) in &note_sources {
+        let e4 = raw_note_walk(bytes, msb, 4);
+        let e8 = raw_note_walk(bytes, msb, 8);
+        let label = match (e4, e8) {
+            (true, true) => "both",
+            (true, false) => "4 only",
+            (false, true) => "8 only",
+            (false, false) => "neither",
+        };
+        r.item_keys.push((
+            format!("note padding ({class}): consumed exactly by {label}"),
+            1,
+        ));
+        let _ = what;
+    }
+    // The crate's own walks, with the gABI padding and with each reading, count errors per reading.
+    let mut notes_seen = 0u64;
+    let mut walk = |label: &str, padding: NotePadding, r: &mut FileResult| {
+        let mut errors = 0u64;
+        if let Ok(shs) = elf.section_headers() {
+            for sh in shs.iter() {
+                if let Ok(Some(n)) = elf.section_notes_with(&sh, padding) {
+                    for item in n.take(100_000) {
+                        match item {
+                            Ok(_) => notes_seen += 1,
+                            Err(_) => errors += 1,
+                        }
+                    }
+                }
+            }
+        }
+        if errors > 0 {
+            r.item_keys.push((
+                format!("note walk errors with padding {label} ({class})"),
+                errors,
+            ));
+        }
+    };
+    walk("gabi", NotePadding::Gabi, r);
+    walk("4", NotePadding::Bytes4, r);
+    walk("8", NotePadding::Bytes8, r);
+    r.item_keys
+        .push(("notes read (all readings)".into(), notes_seen));
+
+    for (label, t) in [("symtab", elf.symtab()), ("dynsym", elf.dynsym())] {
+        match t {
+            Ok(Some(t)) => {
+                r.file_keys.push(format!("has {label}"));
+                r.item_keys.push((format!("{label} entries"), t.len()));
+                let mut bad = 0u64;
+                for sym in t.iter() {
+                    if t.name(&sym).is_err() {
+                        bad += 1;
+                    }
+                }
+                if bad > 0 {
+                    r.failures
+                        .push(format!("{label}: {bad} symbol names unreadable"));
+                }
+            }
+            Ok(None) => {}
+            Err(e) => r.failures.push(format!("{label}: {e}")),
+        }
+    }
+    match elf.dynamic() {
+        Ok(Some(d)) => {
+            r.file_keys.push("has dynamic section".into());
+            r.item_keys.push(("dynamic entries".into(), d.len()));
+            for n in elf.needed(&d) {
+                match n {
+                    Ok(_) => r.item_keys.push(("DT_NEEDED entries".into(), 1)),
+                    Err(e) => r.failures.push(format!("DT_NEEDED: {e}")),
+                }
+            }
+            if let Some(Err(e)) = elf.soname(&d) {
+                r.failures.push(format!("DT_SONAME: {e}"));
+            }
+            if let Some(Err(e)) = elf.runpath(&d) {
+                r.failures.push(format!("DT_RUNPATH: {e}"));
+            }
+        }
+        Ok(None) => {}
+        Err(e) => r.failures.push(format!("dynamic: {e}")),
+    }
+}
+
 #[allow(clippy::too_many_lines)]
 fn analyze(path: &Path, bytes: &[u8]) -> FileResult {
     let mut r = FileResult {
@@ -203,7 +364,7 @@ fn analyze(path: &Path, bytes: &[u8]) -> FileResult {
         Ok(Some(i)) => {
             r.file_keys.push("has PT_INTERP".into());
             if i.is_empty() {
-                r.failures.push("interp: empty".into());
+                r.item_keys.push(("PT_INTERP with an empty path".into(), 1));
             }
         }
         Ok(None) => {}
@@ -287,6 +448,8 @@ fn analyze(path: &Path, bytes: &[u8]) -> FileResult {
         }
         Err(e) => r.failures.push(format!("section_headers: {e}")),
     }
+
+    analyze_m3(&elf, &mut r);
 
     r.summary = format!(
         "phnum={} loads={} shnum={} notes={}",
@@ -607,20 +770,94 @@ fn entry_size_checks_fail_on_a_wrong_derived_size() {
     assert!(check_sym_entsize(24, DERIVED32).is_some());
 }
 
+/// Sum of an item key over every measured file.
+fn item_total(run: &Run, key: &str) -> u64 {
+    run.results
+        .iter()
+        .flat_map(|r| r.item_keys.iter())
+        .filter(|(k, _)| k == key)
+        .map(|(_, n)| *n)
+        .sum()
+}
+
 #[test]
-#[ignore = "measure.notes: not built (ROADMAP.md)"]
 fn note_padding_reading_consumes_real_sections_exactly() {
-    unimplemented!("measure.notes");
+    let Some(dir) = gated_dir() else { return };
+    let run = measured(&dir);
+    // The hand walk (independent of the crate) over every note section and segment: no ELF64 file in the measured
+    // directory needs 8-byte padding, which is what the gABI text says (A3); the crate's default reading (4 bytes) errs
+    // less than the gABI reading wherever the two differ.
+    let only8 = item_total(run, "note padding (ELF64): consumed exactly by 8 only");
+    let only4 = item_total(run, "note padding (ELF64): consumed exactly by 4 only");
+    let gabi = item_total(run, "note walk errors with padding gabi (ELF64)");
+    let four = item_total(run, "note walk errors with padding 4 (ELF64)");
+    eprintln!(
+        "ELF64 note sources: 4 only {only4}, 8 only {only8}; walk errors: gabi {gabi}, 4 {four}"
+    );
+    assert_eq!(
+        only8, 0,
+        "an ELF64 file needs 8-byte note padding: the default must be revisited"
+    );
+    if only4 > 0 {
+        assert!(
+            four < gabi,
+            "the 4-byte reading must err less than the gABI reading ({four} vs {gabi})"
+        );
+    }
 }
 
 #[test]
-#[ignore = "measure.refusals: not built (ROADMAP.md)"]
 fn refusals_in_the_real_run_are_justified() {
-    unimplemented!("measure.refusals");
+    let Some(dir) = gated_dir() else { return };
+    let run = measured(&dir);
+    // Nothing is refused, and the only access errors are none: violations are reported separately and are listed in
+    // the report with their file names (docs/sources.md, "Real files").
+    let refused: Vec<_> = run
+        .results
+        .iter()
+        .filter(|r| r.refusal.is_some())
+        .map(|r| r.path.clone())
+        .collect();
+    assert!(
+        refused.is_empty(),
+        "files refused by Elf::parse: {refused:?}"
+    );
+    let errors: Vec<String> = run
+        .results
+        .iter()
+        .flat_map(|r| r.failures.iter().map(move |f| format!("{}: {f}", r.path)))
+        .filter(|f| !f.contains("violation (detail)"))
+        .collect();
+    assert!(
+        errors.is_empty(),
+        "{} unjustified access errors:
+{}",
+        errors.len(),
+        errors.iter().take(20).cloned().collect::<Vec<_>>().join(
+            "
+"
+        )
+    );
 }
 
 #[test]
-#[ignore = "measure.mutation: not built (ROADMAP.md)"]
 fn mutation_record_exists_for_every_closed_row() {
-    unimplemented!("measure.mutation");
+    // Always on (no real files needed): every `[ok]` row of ROADMAP.md has a line in a mutation record table.
+    let roadmap =
+        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("ROADMAP.md")).unwrap();
+    let record_start = roadmap
+        .find("## Mutation record")
+        .expect("a Mutation record section");
+    let (rows, record) = roadmap.split_at(record_start);
+    let mut missing = Vec::new();
+    for line in rows.lines().filter(|l| l.starts_with("| [ok] | `")) {
+        let id = line["| [ok] | `".len()..].split('`').next().unwrap();
+        if !record.contains(&format!("| `{id}` |")) {
+            missing.push(id.to_owned());
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "closed rows without a mutation record line: {missing:?}"
+    );
 }

@@ -232,7 +232,10 @@ fn padding_unit_8_reads_the_next_note() {
     assert_eq!(NotePadding::Gabi.unit(Elf64), 8);
     assert_eq!(NotePadding::Bytes4.unit(Elf64), 4);
     assert_eq!(NotePadding::Bytes8.unit(Elf32), 8);
-    assert_eq!(NotePadding::default(), NotePadding::Gabi);
+    assert_eq!(NotePadding::default(), NotePadding::Bytes4);
+    // Measured on real x86-64 Linux files (A3): 4 bytes in both classes.
+    assert_eq!(NotePadding::default().unit(Elf32), 4);
+    assert_eq!(NotePadding::default().unit(Elf64), 4);
 }
 
 #[test]

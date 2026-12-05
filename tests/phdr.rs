@@ -433,6 +433,10 @@ fn interp_path_is_nul_bounded() {
         // A path that is only the terminator is the empty path.
         img[DATA] = 0;
         assert_eq!(Elf::parse(&img).unwrap().interp().unwrap(), Some(&b""[..]));
+        // An empty segment (real Go test files have one) is an empty path, not a missing terminator.
+        let empty = Ph { filesz: 0, ..i };
+        let img = spec.build(&[empty], &[], DATA + 32);
+        assert_eq!(Elf::parse(&img).unwrap().interp().unwrap(), Some(&b""[..]));
         // No PT_INTERP, no path; the first PT_INTERP is the one used.
         let l = load(0x1000, 0);
         let img = spec.build(&[l], &[], DATA);

@@ -20,11 +20,12 @@ pub const NOTE_HEADER_LEN: u64 = 12;
 /// The unit the name and the descriptor of a note are each padded up to (E23, A3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum NotePadding {
-    /// What the gABI text says: 4 bytes in an ELF32 object, 8 bytes in an ELF64 object. The default; whether real
-    /// ELF64 files follow it is unverified (A3).
-    #[default]
+    /// What the gABI text says: 4 bytes in an ELF32 object, 8 bytes in an ELF64 object. **Real ELF64 files do not
+    /// follow it**: in 8,745 note sections and segments of 1,459 x86-64 Linux files every one is consumed exactly
+    /// with 4-byte padding and none with 8 (`docs/sources.md`, "Real files", A3), so this is not the default.
     Gabi,
-    /// 4-byte padding whatever the class.
+    /// 4-byte padding whatever the class. The default: it is what the measured real files use.
+    #[default]
     Bytes4,
     /// 8-byte padding whatever the class.
     Bytes8,

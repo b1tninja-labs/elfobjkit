@@ -10,8 +10,8 @@ the coordinator does that.
 State: **M3 is built** (see `ROADMAP.md`, "Mutation record"): on top of M1 and M2, string tables (`strtab`), symbol tables
 (`symbol`), relocation entries (`reloc`), note walks (`note`), the dynamic section and `SysV` hash (`dynamic`), and sections by name
 for `dwarfkit` (`debug`). 52 rows are `[ok]`. Open: `hostile.alloc` (needs the separate counting-allocator probe crate, owner D7) and
-the M4 `measure.*` rows (real files; the gated test is `tests/real.rs`, env `ELFREADER_REAL_DIR`). The derived structure sizes of
-`docs/sources.md` E2 have not been compared with a real file yet.
+the M4 `measure.*` rows (real files; the gated test is `tests/real.rs`, env `ELFREADER_REAL_DIR`). M4 is done: the derived structure sizes of `docs/sources.md` E2 were confirmed on 5,611 real ELF files
+(`docs/sources.md`, "Real files"), and the note padding is 4 bytes in both classes.
 
 ## Commands
 
@@ -28,8 +28,8 @@ Run these from this directory; all four must pass before a change is done.
    `D:\reference\elf` (gABI fourteenth draft; the x86-64, i386, Arm and RISC-V supplements in part); read the indexed text
    files `corpus\text\<doc_id>.txt` (or the `elf_*` tools of `primarysource` once its server is restarted). Cite the fact
    number (`E7`, `X2`, ...) in the same change as the row that uses it. **Offsets and sizes in `docs/sources.md` E2 are
-   derived**, not printed by the gABI; they stay marked until `measure.wsl` confirms them on real files. The note padding
-   unit (A3) is unverified. The Linux and GNU extensions (GNU hash, symbol versioning, build-id and property notes,
+   derived**, not printed by the gABI; `measure.wsl` confirmed them on real files (x86-64 Linux, a few ELF32, ARM and big-endian
+   files). The note padding unit is 4 bytes, measured, not the gABI's 8 (A3). The Linux and GNU extensions (GNU hash, symbol versioning, build-id and property notes,
    `STT_GNU_IFUNC`'s number) are **not found**: keep those values raw and state nothing about them.
 2. **Sans-I/O, no dependencies.** No `std::fs`, `std::net`, clock or randomness, no `unsafe` (the manifest's lint table
    forbids it), and no dependency without a stated licence reason. The crate borrows the caller's bytes and returns

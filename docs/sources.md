@@ -174,17 +174,41 @@ owner-tunable (D4). Proposed defaults; the crate returns an error for anything a
 
 ## Real files
 
-Files for the M4 measurement exist on this machine (checked 2026-12-04, nothing copied or stored):
+Measured 2026-12-05 over files on this machine, read-only, nothing copied or stored (`tests/real.rs`, gated on
+`ELFREADER_REAL_DIR`, optional report path `ELFREADER_REAL_REPORT`). The Arch Linux WSL 2 distribution is reached as
+`\\wsl$\archlinux`. A subagent built the harness and measured; the coordinator reran `usr\bin` and `usr\lib` after adding the M3
+readers. **No file was refused by `Elf::parse` in any run.**
 
-- **WSL 2**: `wsl -l -v` lists `archlinux` (running) and `docker-desktop`. In the Arch distribution `/usr/bin` holds 2,136
-  entries and `/usr/bin/ls` begins `7f 45 4c 46 02 01 01 00` (ELF, class 2, little-endian, version 1, OSABI 0) with
-  `e_type` 3 and `e_machine` 62 (the bytes `03 00 3e 00` after the identification), and `/usr/lib` holds 2,834 `*.so*`
-  entries; the WSL kernel directory is `6.6.87.2-microsoft-standard-WSL2`. Reachable from Windows through `\\wsl$\archlinux`
-  or `wsl -d archlinux`. Counted by a header read of the first bytes only; the full inventory is M4.
-- A header scan (first 4 bytes of every file of 64 bytes or more) found **0 ELF files** under `C:\Program Files\Git`, `C:\Program Files\Docker`, `C:\ProgramData\DockerDesktop` and the Docker `AppData` directory. The scans of `D:\code` and `D:\reference` were cut off by the 100-second limit and report nothing, which is **not** a finding either way. `docker-desktop` is a WSL distribution too and was not looked into.
-- Not looked for: `.rlib` archives and `.o` files from Rust toolchains (relocatable objects; useful for `ET_REL` rows and
-  for `dwarfkit`, M4 task), and big-endian or 32-bit files (none expected on this machine: `ET_REL`, big-endian and ELF32
-  rows rest on hand-built images until an owner supplies a file).
+| Where | ELF files | Notes |
+|---|---|---|
+| `\\wsl$\archlinux\usr\bin` | 1,459 | all ELF64, little-endian, x86-64; 1,435 `ET_DYN`, 24 `ET_EXEC`; OS ABI 0 (1,382) and 3 (77) |
+| `\\wsl$\archlinux\usr\lib` (whole tree) | 4,062 | 4,028 ELF64 and 34 ELF32; 9 big-endian (Go test data and clang runtime objects); 1,003 `ET_REL`, 37 `ET_EXEC`; 4 unreadable files; 39 files under `wsl\drivers` could not be listed (access denied over 9P) |
+| `D:\code\berkit\target\thumbv6m-none-eabi` | 90 | ELF32 ARM relocatable objects written by `rustc` (subagent run) |
+
+What the files settled:
+
+- **E2, derived sizes: confirmed.** `e_ehsize`, `e_phentsize`, `e_shentsize` equal 64/56/64 (ELF64) and 52/32/40 (ELF32), and `sh_entsize` of
+  `SYMTAB` and `DYNSYM` equals 24 and 16, in every file; `REL`, `RELA` and `DYNAMIC` entry sizes (8/16, 12/24, 8/16) never differed. The
+  harness fails when a derived size is changed (`measure.wsl` mutation). The program, section, `LOAD` and `NOTE` counts the crate reads
+  agreed with `readelf` for every file in `/usr/bin` and every file listed in `/usr/lib` by the subagent (fields beyond the counts were not
+  cross-checked).
+- **A3, note padding: the gABI text is not what real files do.** A hand walk independent of the crate, over every `SHT_NOTE` section and
+  `PT_NOTE` segment: ELF32 (38 sources) 4-only; ELF64 14,803 sources 4-only, 19 consumed by both, 44 by neither, **none by 8 only**; the
+  gABI reading (8-byte padding in ELF64) erred on 8,847 walks where 4-byte padding erred on 22. The default is now 4 bytes in both classes;
+  `NotePadding::Gabi` keeps the text's reading. The 44 "neither" sources and the 22 walk errors are **unexplained**: they may be
+  hand-assembled or non-Linux notes (Go, guile and clang test data are in the tree) and were not examined file by file. Only x86-64 Linux
+  ELF64, a few big-endian files and ARM32 objects were seen, so other ELF64 systems are unmeasured.
+- **Violations, none in any linked file.** Only three kinds occur, all in non-toolchain objects: 344 guile `.go` files (OS ABI 255, machine
+  0; an unnamed section at offset 0 covers the ELF header and program header table, the symbol table's first entry is not null and a
+  local symbol follows a global one; `readelf` shows the same layout) and 2 Go test files whose dynamic array has no `DT_NULL`.
+- **Escapes: none seen** (`e_shnum` 0, `e_shstrndx` 0xffff, `e_phnum` 0xffff).
+- **Compression:** 5 files (Go test data) have `SHF_COMPRESSED`: 16 `ZLIB` (`ch_type` 1) sections and 5 with `ch_type` 2, kept raw.
+- **An empty `PT_INTERP` segment** (`p_filesz` 0) occurs in 2 Go test files; the first version of `interp()` refused them. It now returns an
+  empty path (a hard refusal nothing depends on, the `pekit` lesson).
+- **Read cost:** a single large `fs::read` over `\\wsl$` failed with "out of memory"; the harness reads in 8 MiB pieces.
+- **Not measured:** other ELF64 systems (non-Linux OS ABIs), big-endian ELF64, `.rlib` archive members (the toolchain's `rustlib`
+  `x86_64-unknown-linux-gnu` directory holds 27 `.rlib` and 8 `.a` files, which are `ar` archives of ELF members; this crate does not read
+  archives), and any other `target` directory under `D:\code` (the scan did not finish).
 
 ## Build notes (M1, 2026-12-04)
 

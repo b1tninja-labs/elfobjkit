@@ -178,6 +178,10 @@ impl<'a> Elf<'a> {
             return Ok(None);
         };
         let seg = self.segment_bytes(&ph)?;
+        // An empty segment is an empty path (real files have them), not a missing terminator.
+        if seg.is_empty() {
+            return Ok(Some(seg));
+        }
         let end = seg
             .iter()
             .position(|&b| b == 0)
