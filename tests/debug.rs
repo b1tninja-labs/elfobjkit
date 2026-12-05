@@ -278,6 +278,13 @@ fn lookup_errors_are_reported() {
         elf.section_by_name(b".debug_line"),
         Err(Error::BadStringIndex { .. })
     ));
+    // The same when the unreadable name comes before the match.
+    let mut img = image(&spec, &[want(".x", b"y"), want(".debug_info", b"abcd")]);
+    let sh_at = spec.header_len() + 2 * usize::from(spec.shentsize);
+    spec.put(&mut img, sh_at, 0x00ff_0000, 4); // sh_name of section 2
+    let elf = Elf::parse(&img).unwrap();
+    let found = elf.section_by_name(b".debug_info").unwrap().unwrap();
+    assert_eq!((found.index, found.bytes), (3, &b"abcd"[..]));
 
     // No name table at all: nothing can be found by name.
     let mut s = spec.clone();

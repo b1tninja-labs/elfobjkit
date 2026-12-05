@@ -72,7 +72,7 @@ impl Relocations<'_> {
         self.len() == 0
     }
 
-    /// Entry `i`, or `None` past the end.
+    /// Entry `index`, or `None` past the end.
     #[must_use]
     pub fn get(&self, index: usize) -> Option<Relocation> {
         let size = self.entry_size();

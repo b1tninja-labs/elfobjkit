@@ -487,6 +487,11 @@ fn relocation_types_are_never_named() {
         }
     }
     assert!(n >= 8);
+    // Nothing in the relocation module maps a type number to a text or names a type: no `*_name` function and no
+    // static string result.
+    let reloc = fs::read_to_string(src.join("reloc.rs")).unwrap();
+    assert!(!reloc.contains("_name("), "reloc.rs has a naming function");
+    assert!(!reloc.contains("&'static str"), "reloc.rs returns a name");
 
     // Behaviour: every type number, including ones no supplement used, comes back as the plain number and nothing
     // maps it to anything else.
