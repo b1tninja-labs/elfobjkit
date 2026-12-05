@@ -1,0 +1,187 @@
+# elfreader sources: the specification spine
+
+Written 2026-12-04 (M0). **Read** means the text was read for this project; **derived** means a number follows from
+what was read (field order, natural alignment) and is printed nowhere; **unverified** means a statement is derived,
+conflicting, or not in the text; **not found** means the corpus does not hold it. Nothing here quotes a specification at
+length, and every claim in `PLAN.md` and `ROADMAP.md` comes from the text listed below, not from memory. A row in
+`ROADMAP.md` cites the fact number (`E1`, `X1`, ...) it rests on.
+
+## How the corpus was reached
+
+- **The documents are in the local corpus** `D:\reference\elf` (a `primarysource` collection, branch
+  `claude/elf-dwarf-corpus-d1431c`, fetched 2026-12-05T06:02 UTC per `pins.json`; the pin time is later than this file's
+  date because the fetch ran on a clock ahead of the session's). The `elf_*` MCP tools were **not available** in this
+  session (the server needs a restart), so the indexed text files were read directly with the Read tool:
+  `D:\reference\elf\corpus\text\<doc_id>.txt`, with section line ranges in `corpus\index.json`. Nothing was read from
+  the web.
+- **gABI, read in full**: `corpus\text\gabi.txt`, 2,758 lines, sha256 `c1d533eb34b6b2a4de69...` (prefix), extracted from
+  the pages `ch4.intro`, `ch4.eheader`, `ch4.sheader`, `ch4.strtab`, `ch4.symtab`, `ch4.reloc`, `ch5.intro`,
+  `ch5.pheader`, `ch5.prog_loading`, `ch5.dynamic` and `revision` of <https://www.sco.com/developers/gabi/latest/> ("System
+  V Application Binary Interface - DRAFT", fourteenth draft, 10 June 2013 with the "Recent Changes" notes after it;
+  `corpus\install.json`). Read in three passes (lines 1 to 700, 700 to 1600, 1600 to 2759). Figures that are pictures
+  were not read (Figure 5-14, the initialisation ordering example); the pages that hold only a processor-specific
+  placeholder (machine information, relocation types, program loading, the GOT and PLT) say so and hold no layout.
+  The gABI copyright is SCO/Xinuos, "All rights reserved": record facts in your own words (`ROADMAP.md` D6).
+- **Processor supplements**: only the parts needed to name `e_machine` and the class and encoding rules were read, by
+  searching the text files (`grep`) and reading the hit regions: `x86-64-psabi.txt` (AMD64 ABI, 2025-03 draft, section 4.1
+  and the program-header, section-type and section-flag tables near lines 2805 to 2880 and 3495 to 3515, and the program
+  property table at 3820 to 3850), `i386-psabi.txt` (2025-08), `aaelf64.txt` and `aaelf32.txt` (Arm, 2026Q3, the lines that
+  give `EM_AARCH64` and `EM_ARM`, and the `PT_AARCH64_*` and `SHT_AARCH64_*` tables near 2390 and 682), `riscv-psabi.txt`
+  (1.0, 2022-11, the `EM_RISCV` line). The rest of those documents (relocations, calling conventions, PLT) is **not read**
+  and is out of scope: the crate lists relocation entries and never names or applies a type.
+- Whether a number is in the corpus is checked by name search, not by memory. Where the text of the gABI was visibly
+  damaged by extraction, the damage is recorded below (A1 to A4).
+
+## Already recorded elsewhere (do not duplicate)
+
+| Where | What it holds | Consequence here |
+|---|---|---|
+| `D:\code\pekit` (`docs/sources.md`, `ROADMAP.md`) | The model: PE/COFF reader, `Limits`, `[open]` rows with `#[ignore]` stubs, measurement against 2,208 real signed files, and the lesson that a hard refusal nothing depends on was a bug (alignment rules became violations) | Same shape; rules that are not needed to read bytes are reported violations here from the start |
+| `D:\code\dwarfkit` (`PLAN.md`, `docs/sources.md`) | DWARF decoding. Its caller passes `.debug_*` section bytes already decompressed and relocated, plus the byte order; "containers are `elfkit`, `pekit`..." | This crate hands out section bytes and the byte order and **never decodes DWARF**. dwarfkit's text still says `elfkit`; the crate is `elfreader` (`elfkit` is taken, `ROADMAP.md` D1). Updating that text is the coordinator's step |
+| `diskkit/PLAN.md` | Stack layout and the `ByteSource` decision | Input type is owner decision D2 here, settled together with `diskkit`'s |
+| `PORTFOLIO.md` | `pekit` and `dwarfkit` entries; no ELF entry | Registering this project is the coordinator's job; not edited here |
+
+## Documents
+
+| Document | Used for | State |
+|---|---|---|
+| System V gABI, fourteenth draft 2013-06 (chapters 4 and 5 and the revision history) | every `ident.*`, `ehdr.*`, `phdr.*`, `shdr.*`, `str.*`, `sym.*`, `rel.*`, `note.*`, `dyn.*`, `hash.*` row | **Read in full** (`corpus\text\gabi.txt`). Facts E1 to E28 |
+| System V psABI AMD64 (2025-03 draft) | `e_machine` 62, class and encoding for x86-64 and x32, `PT_GNU_EH_FRAME`, `SHT_X86_64_UNWIND`, `SHF_X86_64_LARGE` | **Read in part** (X1 to X5). Relocation and PLT chapters not read |
+| System V psABI Intel386 and IAMCU (2025-08) | i386 class and machine | **Read in part** (grep hits for the class and machine words only, X1) |
+| Arm AAELF32 and AAELF64 (2026Q3) | `EM_ARM` 40, `EM_AARCH64` 183, `PT_AARCH64_*`, `SHT_AARCH64_*` | **Read in part** (X3) |
+| RISC-V ELF psABI 1.0 (2022-11) and 2.0-rc1 | `EM_RISCV` 243 | **Read in part** (the `e_machine` line, X3) |
+| Linux Extensions to the gABI (<https://gitlab.com/x86-psABIs/Linux-ABI>, named by the x86-64 psABI) | `STT_GNU_IFUNC` value, `.note.gnu.property` and build-id notes, `PT_GNU_*` beyond the one named, GNU hash table, symbol version sections | **Not found** in the corpus; only its URL is printed in a footnote. Owner can supply it (`ROADMAP.md` D8) |
+| gABI chapters 3, 6 and 7 (the "Archive File" format, the system library), and the processor-supplement chapter on core file notes | `ar` archives, core files | **Not found**: the corpus holds chapters 4 and 5 only; chapter 7 is cited by the gABI text but absent |
+| Tool Interface Standard ELF 1.2, ELF-64 object file format (HP) | cross-checks | **Not found**; not needed, the gABI states both classes |
+| MS-DTYP, other `[MS-*]`, UEFI | none | not used |
+
+## gABI facts read (E)
+
+Quotations of the gABI text are not copied; "line" is the line of `corpus\text\gabi.txt`. "(derived)" marks a number the
+text implies and does not print.
+
+| # | Fact | Where | State |
+|---|---|---|---|
+| E1 | Basic types and sizes. ELF32: Addr 4, Off 4, Half 2, Word 4, Sword 4. ELF64: Addr 8, Off 8, Half 2, Word 4, Sword 4, Xword 8, Sxword 8. Each is aligned to its size; structures carry explicit padding so that 8-byte members sit on 8-byte offsets and structure sizes are multiples of 4 or 8; no bit-fields are used | Figure 4-2, lines 38 to 72 | read |
+| E2 | Structure layouts: the field **order** is printed for Ehdr, Phdr, Shdr, Sym, Rel, Rela, Dyn and Chdr, in C. **No offset or total size is printed.** From E1's alignment rule the offsets are (derived): **Ehdr32** ident 0, type 16, machine 18, version 20, entry 24, phoff 28, shoff 32, flags 36, ehsize 40, phentsize 42, phnum 44, shentsize 46, shnum 48, shstrndx 50, size **52**; **Ehdr64** ident 0, type 16, machine 18, version 20, entry 24, phoff 32, shoff 40, flags 48, ehsize 52, phentsize 54, phnum 56, shentsize 58, shnum 60, shstrndx 62, size **64**. **Phdr32** type 0, offset 4, vaddr 8, paddr 12, filesz 16, memsz 20, flags 24, align 28, size **32**; **Phdr64** type 0, **flags 4**, offset 8, vaddr 16, paddr 24, filesz 32, memsz 40, align 48, size **56**. **Shdr32** name 0, type 4, flags 8, addr 12, offset 16, size 20, link 24, info 28, addralign 32, entsize 36, size **40**; **Shdr64** name 0, type 4, flags 8, addr 16, offset 24, size 32, link 40, info 44, addralign 48, entsize 56, size **64**. **Sym32** name 0, value 4, size 8, info 12, other 13, shndx 14, size **16**; **Sym64** name 0, **info 4, other 5, shndx 6**, value 8, size 16, size **24**. **Rel32** offset 0, info 4 (**8**); **Rela32** adds addend 8 (**12**); **Rel64** (**16**); **Rela64** (**24**). **Dyn32** tag 0, value 4 (**8**); **Dyn64** (**16**). **Chdr32** type 0, size 4, addralign 8 (**12**); **Chdr64** type 0, reserved 4, size 8, addralign 16 (**24**). The ELF header's own `e_ehsize`, `e_phentsize`, `e_shentsize` fields exist to carry these sizes, and the text says a reader may meet larger or smaller control structures than it expects and "might ignore" extra information | Figures 4-3, 4-8, 4-12, 4-18, 4-23, 5-1, 5-9; lines 84 to 125 | order **read**, offsets and sizes **derived**; confirmed against real files in M4 (`measure.wsl`) |
+| E3 | `e_type`: ET_NONE 0, ET_REL 1, ET_EXEC 2, ET_DYN 3, ET_CORE 4; OS-specific 0xfe00 to 0xfeff; processor-specific 0xff00 to 0xffff; core file contents unspecified | lines 134 to 150 | read |
+| E4 | `e_machine`: the gABI's table runs from EM_NONE 0 to EM_AMDGPU 224 with reserved gaps (11 to 14, 16, 24 to 35, 121 to 130, 145 to 159, 182, 184, 225 to 242), then EM_RISCV 243. Values used by the rows: EM_386 3, EM_MIPS 8, EM_PPC 20, EM_PPC64 21, EM_ARM 40, EM_X86_64 62, EM_AARCH64 183, EM_RISCV 243. Other values are "reserved and will be assigned"; the crate keeps the raw number. Processor-specific names carry the machine name (`EF_<machine>_<flag>`) | lines 152 to 352 | read; table damage A1, A2 |
+| E5 | `e_entry`, `e_phoff`, `e_shoff` are zero when the file has no entry point, program header table or section header table; `e_phnum` and `e_shnum` are zero when the table is absent; the table size is entry size times count; only the ELF header has a fixed position, sections and segments have no required order; a relocatable file needs no program headers, a file used for linking needs section headers, other files may lack them | lines 30 to 34, 369 to 399 | read |
+| E6 | Escapes: if the section count is at least `SHN_LORESERVE` (0xff00), `e_shnum` is 0 and the count is in `sh_size` of section header 0 (otherwise that field is 0); if the section-name table's index is at least 0xff00, `e_shstrndx` is `SHN_XINDEX` (0xffff) and the index is in `sh_link` of section header 0. In ELF64 `sh_size` is 8 bytes. **No similar escape for `e_phnum` is in the text** | lines 397 to 407, 596 to 600 | read; a program-header-count escape is **not found** (A4) |
+| E7 | `e_ident` (16 bytes): bytes 0 to 3 are 0x7f `E` `L` `F`; byte 4 `EI_CLASS` (0 invalid, 1 ELFCLASS32, 2 ELFCLASS64); 5 `EI_DATA` (0 invalid, 1 ELFDATA2LSB, 2 ELFDATA2MSB); 6 `EI_VERSION` (must be EV_CURRENT, 1); 7 `EI_OSABI`; 8 `EI_ABIVERSION`; 9 `EI_PAD` start, bytes reserved zero and to be ignored by readers. OSABI: 0 none, 1 HP-UX, 2 NetBSD, 3 GNU (alias Linux), 6 Solaris, 7 AIX, 8 IRIX, 9 FreeBSD, 10 Tru64, 11 Modesto, 12 OpenBSD, 13 OpenVMS, 14 NSK, 15 AROS, 16 FenixOS, 17 CloudABI, 18 OpenVOS; 64 to 255 is architecture-specific; the ABIVERSION meaning depends on OSABI, 0 if nothing is defined. The x86-64 loader-search note lists the header fields that make a file the "wrong attributes" candidate | lines 409 to 520 | read |
+| E8 | Both encodings are two's complement; LSB puts the least significant byte at the lowest address, MSB the most significant. The encoding covers the container's structures **and** the data inside sections. The structures are meant to have the byte order of the running program | lines 466 to 576 | read |
+| E9 | Section header table: an array of Shdr, entry 0 reserved (E12); every section has one header, a header may exist without a section; a section is one contiguous run of bytes (possibly empty); **sections do not overlap**; inactive bytes may exist between and around sections, contents unspecified. Special indices: SHN_UNDEF 0, SHN_LORESERVE 0xff00, SHN_LOPROC 0xff00 to SHN_HIPROC 0xff1f, SHN_LOOS 0xff20 to SHN_HIOS 0xff3f, SHN_ABS 0xfff1, SHN_COMMON 0xfff2, SHN_XINDEX 0xffff, SHN_HIRESERVE 0xffff; reserved indices have no header. Fields: `sh_name` (index into the section-name string table), `sh_type`, `sh_flags`, `sh_addr` (0 if not in memory), `sh_offset` (conceptual placement for NOBITS), `sh_size` (file size unless NOBITS), `sh_link`, `sh_info`, `sh_addralign` (0 and 1 mean none, else a power of two; `sh_addr` congruent to 0 modulo it), `sh_entsize` (0 if the section is not a table of fixed-size entries) | lines 594 to 744 | read |
+| E10 | `sh_type`: NULL 0, PROGBITS 1, SYMTAB 2, STRTAB 3, RELA 4, HASH 5, DYNAMIC 6, NOTE 7, NOBITS 8, REL 9, SHLIB 10 (reserved, unspecified), DYNSYM 11, INIT_ARRAY 14, FINI_ARRAY 15, PREINIT_ARRAY 16, GROUP 17, SYMTAB_SHNDX 18; **12 and 13 are not in the table**; OS 0x60000000 to 0x6fffffff, processor 0x70000000 to 0x7fffffff, user 0x80000000 to 0xffffffff. A file may have one SYMTAB and one DYNSYM, one HASH, one DYNAMIC "currently" (may be relaxed); several STRTAB and REL or RELA sections | lines 746 to 858 | read |
+| E11 | `sh_flags`: WRITE 0x1, ALLOC 0x2, EXECINSTR 0x4, MERGE 0x10, STRINGS 0x20, INFO_LINK 0x40, LINK_ORDER 0x80, OS_NONCONFORMING 0x100, GROUP 0x200, TLS 0x400, COMPRESSED 0x800; MASKOS 0x0ff00000; MASKPROC 0xf0000000; undefined bits are zero. COMPRESSED applies only to non-allocated sections and not to NOBITS | lines 881 to 1035 | read |
+| E12 | Section header 0 holds all zeros, with `sh_size` and `sh_link` carrying the escapes of E6 when non-zero | lines 860 to 879 | read |
+| E13 | `sh_link` and `sh_info` by type: DYNAMIC link = its string table, info 0; HASH link = the symbol table it applies to; REL and RELA link = the symbol table, info = the section the relocations apply to; SYMTAB and DYNSYM link = the string table, info = one more than the index of the last local symbol; GROUP link = the symbol table, info = the signature symbol's index; SYMTAB_SHNDX link = the symbol table | Figure 4-14, lines 1037 to 1052 | read |
+| E14 | Compression: `SHF_COMPRESSED` sections start with a Chdr (ch_type, ch_size = uncompressed size, ch_addralign); in ELF64 a reserved word sits between type and size; `sh_size` and `sh_addralign` describe the compressed form. `ELFCOMPRESS_ZLIB` is 1; OS range 0x60000000 to 0x6fffffff, processor 0x70000000 to 0x7fffffff; zlib data begins right after the header and extends to the end of the section; relocations to a compressed section use offsets in the uncompressed data | lines 955 to 1027 | read |
+| E15 | `SHT_GROUP`: data is a word array, the first the flag word (GRP_COMDAT 0x1, MASKOS 0x0ff00000, MASKPROC 0xf0000000), the rest section indices; `sh_flags` of the group is 0; legal only in `ET_REL`; the group's header precedes its members' headers; a member carries `SHF_GROUP`; link = symbol table, info = signature symbol index | lines 836 to 838, 1074 to 1126 | read |
+| E16 | Special sections table (names, types, flags): `.bss`, `.comment`, `.data`, `.data1`, `.debug`, `.dynamic`, `.dynstr`, `.dynsym`, `.fini`, `.fini_array`, `.got`, `.hash`, `.init`, `.init_array`, `.interp`, `.line`, `.note`, `.plt`, `.preinit_array`, `.rel`name, `.rela`name, `.rodata`, `.rodata1`, `.shstrtab`, `.strtab`, `.symtab`, `.symtab_shndx`, `.tbss`, `.tdata`, `.tdata1`, `.text`. **All names with prefix `.debug` are reserved and their contents unspecified** by the gABI (so DWARF is another document, `dwarfkit`'s). A name's meaning is by convention; the crate finds sections by **type**, never by name, except to hand out `.debug_*` bytes by the name the caller asks for | lines 1128 to 1299 | read |
+| E17 | String table: NUL-terminated strings; byte 0 is NUL and the last byte is NUL; index 0 is the empty or no name; an empty table (size 0) is allowed and then non-zero indices are invalid; an index may point into the middle of a string; strings may repeat and unreferenced strings are allowed. `sh_name` indexes the table of `e_shstrndx` | lines 1307 to 1334 | read |
+| E18 | Symbol entry fields and the order in E2; index 0 is reserved all-zero (undefined). `st_info` = binding (`>> 4`) and type (`& 0xf`); `st_other` visibility is `& 0x3`, the other bits zero. Bindings: LOCAL 0, GLOBAL 1, WEAK 2, OS 10 to 12, processor 13 to 15. Types: NOTYPE 0, OBJECT 1, FUNC 2, SECTION 3, FILE 4, COMMON 5, TLS 6, OS 10 to 12, processor 13 to 15. Visibility: DEFAULT 0, INTERNAL 1, HIDDEN 2, PROTECTED 3. All LOCAL symbols precede the others and `sh_info` is the index of the first non-local | lines 1344 to 1608 | read |
+| E19 | `st_shndx` holds a section index; if it is `SHN_XINDEX` the real index is the matching word of the `SHT_SYMTAB_SHNDX` section (one word per symbol, in order; the word is 0 for entries that are not XINDEX); the section is required if any symbol uses the escape; `DT_SYMTAB_SHNDX` gives its address for the dynamic table | lines 840 to 842, 1431 to 1435, 1622 to 1624, 2382 to 2384 | read |
+| E20 | Symbol values: in relocatable files a section offset (or alignment for COMMON); in executables and shared objects a virtual address. SHN_ABS is absolute, SHN_COMMON is only legal in relocatable files | lines 1608 to 1655 | read |
+| E21 | Relocation entry shapes (Rel, Rela per class, E2); `r_info` splits: ELF32 symbol = `i >> 8`, type = `i & 0xff`; ELF64 symbol = `i >> 32`, type = `i & 0xffffffff`; in a relocatable file `r_offset` is a section offset, in an executable or shared object a virtual address; the section's link is the symbol table and info the section modified; symbol index 0 means symbol value 0; relocation **types are processor-specific** and are not in the gABI | lines 1663 to 1757 | read |
+| E22 | Program header: members per E2. Types: NULL 0, LOAD 1, DYNAMIC 2, INTERP 3, NOTE 4, SHLIB 5 (reserved, not ABI-conforming), PHDR 6, TLS 7, OS 0x60000000 to 0x6fffffff, processor 0x70000000 to 0x7fffffff. Rules: `p_filesz` not larger than `p_memsz` for LOAD; LOAD entries ascending by `p_vaddr`; INTERP at most once and before any LOAD; PHDR at most once and before any LOAD and only if the table is in the image; `p_align` 0 or 1 means none, else a power of two with `p_vaddr` congruent to `p_offset` modulo it; flags PF_X 0x1, PF_W 0x2, PF_R 0x4, MASKOS 0x0ff00000, MASKPROC 0xf0000000. `p_paddr` is unspecified for System V. The interpreter is a NUL-terminated path | lines 1787 to 1920, 1930 to 1971, 2100 to 2108 | read |
+| E23 | Note information, in sections of type `SHT_NOTE` and segments of type `PT_NOTE`: each entry is `namesz`, `descsz`, `type`, `name`, `desc`; name and descriptor are padded to the word size (the text says each entry is an array of **8-byte words in a 64-bit object and 4-byte words in a 32-bit object**, padding not counted in the sizes); `namesz` 0 means no name; types are non-negative and owner-specific; a program must recognise name and type together; the ABI defines no descriptor meanings. The gABI figure draws the three header fields as single words | lines 2012 to 2058 | read; **unverified against real files** (A3, `note.padding`) |
+| E24 | `PT_TLS`: `p_offset`/`p_vaddr`/`p_filesz` describe the TLS initialisation image, `p_memsz` the template, `p_flags` PF_R, `p_align` the alignment; the template is the sections with `SHF_TLS` | lines 2060 to 2074 | read; not interpreted beyond the fields |
+| E25 | Dynamic section: entries are a signed tag and a value that is either an integer (`d_val`) or an address (`d_ptr`) (E2 sizes); the array ends with `DT_NULL`; except `DT_NULL` and the relative order of `DT_NEEDED`, order is free. Tags: NULL 0, NEEDED 1, PLTRELSZ 2, PLTGOT 3, HASH 4, STRTAB 5, SYMTAB 6, RELA 7, RELASZ 8, RELAENT 9, STRSZ 10, SYMENT 11, INIT 12, FINI 13, SONAME 14, RPATH 15, SYMBOLIC 16, REL 17, RELSZ 18, RELENT 19, PLTREL 20, DEBUG 21, TEXTREL 22, JMPREL 23, BIND_NOW 24, INIT_ARRAY 25, FINI_ARRAY 26, INIT_ARRAYSZ 27, FINI_ARRAYSZ 28, RUNPATH 29, FLAGS 30, ENCODING 32 **and** PREINIT_ARRAY 32 (the table prints both), PREINIT_ARRAYSZ 33, SYMTAB_SHNDX 34, LOOS 0x6000000D, HIOS 0x6ffff000, LOPROC 0x70000000, HIPROC 0x7fffffff. Kind rule: outside tags below `DT_ENCODING` and the range from `DT_HIOS` to `DT_LOPROC`, an even tag uses `d_ptr` and an odd tag uses `d_val` or nothing. **Addresses are virtual**: the file holds no relocations to correct them. `DT_NEEDED`, `DT_SONAME`, `DT_RPATH`, `DT_RUNPATH` values are offsets into the table at `DT_STRTAB`; `DT_STRSZ` is its size. DT_FLAGS: ORIGIN 0x1, SYMBOLIC 0x2, TEXTREL 0x4, BIND_NOW 0x8, STATIC_TLS 0x10. RPATH is level 2 and superseded by RUNPATH; RUNPATH wins when both exist | lines 2154 to 2432, 2472 to 2484 | read; conflict A2 |
+| E26 | SysV hash table: `nbucket`, `nchain`, then `bucket[nbucket]`, `chain[nchain]`, all 4-byte words in both classes; `nchain` should equal the symbol count; lookup is `bucket[h % nbucket]` then `chain` links until the name matches or `STN_UNDEF`. The hash function `elf_hash` is given in C (4-bit shift, `0xf0000000` fold) | lines 2516 to 2552 | read. Known-value vectors for the function are **not in the text** |
+| E27 | Init and fini arrays hold function pointers the size of the object's pointer; sizes come from the `*_ARRAYSZ` tags; the pointers are function-pointer values defined by the processor supplement (not necessarily plain addresses) | lines 2556 to 2618 | read; the crate hands out the bytes and the tags, no more |
+| E28 | Base address, program loading, the GOT and the PLT are explained only by the processor supplements; this crate does not load or relocate anything | lines 1922 to 1928, 2084 to 2094, 2500 to 2512 | read; out of scope |
+
+## Processor supplements: facts read (X)
+
+| # | Fact | Where | State |
+|---|---|---|---|
+| X1 | AMD64: `e_machine` must be EM_X86_64, value 62 (a footnote prints 62); data encoding LSB. i386: the Intel386 document carries the class and machine words in the same way (only grep hits read) | `x86-64-psabi.txt` 2805 to 2826 | read (AMD64); i386 **not read in detail** |
+| X2 | AMD64 **ILP32** objects (the x32 model) use `ELFCLASS32`, LP64 objects `ELFCLASS64`, with the same `e_machine` 62, so **class never follows from `e_machine`** | same | read |
+| X3 | EM_ARM 40 (AAELF32), EM_AARCH64 183 (AAELF64, 0xB7), EM_RISCV 243 (RISC-V psABI); all agree with the gABI table | `aaelf32.txt` 864, `aaelf64.txt` 641, `riscv-psabi.txt` 832 | read |
+| X4 | AMD64 program header types: `PT_GNU_EH_FRAME` and `PT_SUNW_EH_FRAME` 0x6474e550 (same value), `PT_SUNW_UNWIND` 0x6464e550; section type `SHT_X86_64_UNWIND` 0x70000001; section flag `SHF_X86_64_LARGE` 0x10000000. AArch64: `PT_AARCH64_ARCHEXT` 0x70000000, `PT_AARCH64_UNWIND` 0x70000001, `PT_AARCH64_MEMTAG_MTE` 0x70000002, `SHT_AARCH64_ATTRIBUTES` 0x70000003 | `x86-64-psabi.txt` 3495 to 3510, 2870 to 2880, 2850; `aaelf64.txt` 682, 2390 | read |
+| X5 | `STT_GNU_IFUNC` is named in the AMD64, i386 and AArch64 documents, but **its numeric value is not printed**: the AMD64 text refers to "Linux Extensions to gABI" in a footnote. The program-property note (`GNU_PROPERTY_*`, the types in AMD64 Table 5.3) is named and its range values printed, but the **note's own layout** is in the same missing document | `x86-64-psabi.txt` 3062 to 3082, 3820 to 3850 | read; the numbers are **not found** and stay raw |
+
+## Anomalies in the text, and conflicts
+
+- **A1, the duplicate EM row.** The extracted `e_machine` table prints `EM_MMDSP_PLUS` 160 twice (one with an empty
+  meaning) and repeats the 145 to 159 reserved row; the second 160 row carries the meaning ("STMicroelectronics 64bit VLIW
+  Data Signal Processor"). Reading: one entry, 160. Two names share 168 (`EM_ECOG1`, `EM_ECOG1X`) and two share the
+  `ELFOSABI_GNU`/`ELFOSABI_LINUX` value 3. A row for 225 to 242 prints no name. The crate keeps the number.
+- **A2, `DT_ENCODING` and `DT_PREINIT_ARRAY` both print as 32** (E25). `DT_ENCODING` is the lower bound of a range
+  ("values greater than or equal to `DT_ENCODING` and less than `DT_LOOS`" follow the even/odd rule), so the same number
+  is both the range's start and a real tag. The crate keeps tag 32 as `PREINIT_ARRAY`; the range rule starts there. Both
+  `DT_PREINIT_ARRAY` and `DT_PREINIT_ARRAYSZ` (33) are even/odd consistent.
+- **A3, note padding.** E23 says 8-byte words in an ELF64 note, but its figure draws the three header fields as single
+  words and the worked example is laid out in four byte columns (+0 to +3). **Whether real ELF64 files pad names and descriptors to 4 or to 8
+  bytes is not settled by the text.** The crate makes the unit a setting and `measure.notes` decides the default from real
+  files; no number from memory is recorded here.
+- **A4, no escape for `e_phnum`.** The text defines an escape for the section count and the name index (E6) but none for
+  the program-header count, and the `e_phnum` field is 16 bits. Whether a convention exists for more than 65,535 segments
+  is **not found** in this corpus; the crate does not handle one and a real file that needs it would show up in M4.
+- **A5, the table of special sections** names section *types* and *flags* by convention and says some columns "see
+  below"; the crate never decides anything from a section's **name**.
+- **A6, sections do not overlap, and files do have gaps** (E9). The gABI states both as properties of conforming files.
+  Real linked files were not examined for overlap; `shdr.overlap` therefore reports and never refuses (the `pekit`
+  lesson: a hard refusal that nothing depends on was a bug).
+- **A7, the gABI is a 2013 draft** with later "Recent Changes" notes (SHT_SYMTAB_SHNDX use with any symbol table,
+  `DT_SYMTAB_SHNDX`), and some pages are placeholders for processor material. It is the corpus's gABI; a newer draft is
+  not known to exist here.
+
+## Not found
+
+- The Linux Extensions to the gABI and the GNU ELF extensions: `STT_GNU_IFUNC`'s value, `.note.gnu.build-id`, the
+  `.note.gnu.property` layout and its type numbers, `.gnu.hash`, GNU symbol versioning (`SHT_GNU_verdef`, `verneed`,
+  `versym`), and any `PT_GNU_*` other than `PT_GNU_EH_FRAME`. AAELF32 4.1.1 names "Symbol versioning sections" for the Arm
+  platform standard (only its headings are in `corpus\index.json`; **not read**).
+- Core file note layouts (`NT_PRSTATUS` and its relatives): the gABI says core contents are unspecified.
+- The `ar` archive format (gABI chapter 7) and the system-library chapter.
+- A published test vector or example file for any structure above. Every image in the tests is hand-built from E1 to
+  E27, or a real file measured in M4.
+- A known-answer value for the SysV `elf_hash` function (E26).
+- The ELF-64 object file format document by name, TIS ELF 1.2: not needed.
+- A DWARF document: not this crate's; see `D:\reference\dwarf` and `dwarfkit`.
+
+## Unverified (carry into the rows)
+
+- Every derived offset and structure size in E2 until `measure.wsl` compares `e_ehsize`, `e_phentsize` and `e_shentsize`
+  and the section entry sizes of real files with them.
+- The note padding unit (A3).
+- That a real file never needs a program-header-count escape (A4).
+- That the gABI's "sections do not overlap" holds in real linked files (A6).
+- Trademark status of the name (not checked; `PLAN.md` records what was checked).
+
+## Hostile-input caps an ELF reader needs
+
+The documents state almost no limits, so the caps are this crate's, each named in `ROADMAP.md` (`hostile.*`) and
+owner-tunable (D4). Proposed defaults; the crate returns an error for anything above, never truncates silently.
+
+| Input | Stated by the gABI | Crate cap or rule |
+|---|---|---|
+| File size | none (offsets are 4 or 8 bytes by class) | Arithmetic in `u64`; every `offset + length` is checked against the buffer length before use; no file field is cast to `usize` before the check |
+| `e_ehsize`, `e_phentsize`, `e_shentsize` | the reader may ignore extra bytes (E2) | Smaller than the structure: error only when that table is read; larger: tolerated; a wrong `e_ehsize` is a violation |
+| `e_phnum` | 16-bit field | At most 65,535 by its width; the table `phentsize * phnum` must fit the buffer before the first entry is touched; entries are read lazily, no `Vec` sized by the field |
+| `e_shnum` (escaped) | none; 8-byte `sh_size` in ELF64 (E6) | Cap `MAX_SECTIONS` (proposed 1,048,576); the table must fit the buffer; the escaped count is a `u64` that is compared before any cast |
+| Section `sh_offset`, `sh_size` | contiguous, may not overlap (E9) | Checked `u64` range inside the buffer on access; `SHT_NOBITS` never checked; overlap and gaps reported, not refused |
+| `sh_entsize`, `p_align`, `nbucket` | 0 means "none" | Never a divisor unchecked; 0 entry size falls back to the structure size and is reported |
+| Symbol count | `sh_size / sh_entsize` | Derived from the bytes, never stored; iteration is lazy |
+| String index | within the table, NUL-terminated (E17) | Index below size; the NUL search stops at the section end; no NUL is an error; no allocation |
+| Notes | 3 words then name and descriptor (E23) | At least 12 bytes of progress per note; `namesz`, `descsz` and their padded sums in `u64`; stops at the end; `MAX_NOTES` (proposed 1,048,576) per walk |
+| Dynamic entries | ends at `DT_NULL` (E25) | `MAX_DYNAMIC` (proposed 65,536) entries; end of segment without `DT_NULL` is reported; each string offset checked against `DT_STRSZ` and the buffer; address to offset mapping through `PT_LOAD` with checked arithmetic |
+| Hash chains | `nchain` steps at most by construction (E26) | Walk at most `nchain` steps and never more than the buffer allows; `nbucket` 0 gives no lookup |
+| Section groups | words after the flag word (E15) | Lazy; length must be a multiple of 4 |
+| Compressed sections | `ch_size` is the uncompressed size | **`ch_size` never sizes an allocation**: the crate does not decompress (D3) |
+| Strings returned | none | Borrowed slices of the input; no copies |
+
+## Real files
+
+Files for the M4 measurement exist on this machine (checked 2026-12-04, nothing copied or stored):
+
+- **WSL 2**: `wsl -l -v` lists `archlinux` (running) and `docker-desktop`. In the Arch distribution `/usr/bin` holds 2,136
+  entries and `/usr/bin/ls` begins `7f 45 4c 46 02 01 01 00` (ELF, class 2, little-endian, version 1, OSABI 0) with
+  `e_type` 3 and `e_machine` 62 (the bytes `03 00 3e 00` after the identification), and `/usr/lib` holds 2,834 `*.so*`
+  entries; the WSL kernel directory is `6.6.87.2-microsoft-standard-WSL2`. Reachable from Windows through `\\wsl$\archlinux`
+  or `wsl -d archlinux`. Counted by a header read of the first bytes only; the full inventory is M4.
+- A header scan (first 4 bytes of every file of 64 bytes or more) found **0 ELF files** under `C:\Program Files\Git`, `C:\Program Files\Docker`, `C:\ProgramData\DockerDesktop` and the Docker `AppData` directory. The scans of `D:\code` and `D:\reference` were cut off by the 100-second limit and report nothing, which is **not** a finding either way. `docker-desktop` is a WSL distribution too and was not looked into.
+- Not looked for: `.rlib` archives and `.o` files from Rust toolchains (relocatable objects; useful for `ET_REL` rows and
+  for `dwarfkit`, M4 task), and big-endian or 32-bit files (none expected on this machine: `ET_REL`, big-endian and ELF32
+  rows rest on hand-built images until an owner supplies a file).

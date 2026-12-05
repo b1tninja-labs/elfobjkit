@@ -1,0 +1,153 @@
+# elfreader roadmap: the obligation matrix and the open owner decisions
+
+Written 2026-12-04 (M0). `elfreader` is a Rust library crate: a read-only, sans-I/O reader for ELF object files
+(executables, shared objects, relocatable objects; both classes, both byte orders). `PLAN.md` holds the scope and the
+ladder. Rows are `Status | Obligation | Anchor | Test`, the grammar `projecthub sync` reads for Rust projects; the row id
+leads the Obligation cell and the milestone closes it.
+
+Status:
+
+- `[ok]` the named tests exist and passed, and each was shown to fail when the behaviour it checks was broken once.
+- `[open]` not built, or built with an unconfirmed assumption; every test of an unbuilt row is an `#[ignore]` stub under
+  `tests/` (never deleted, filled in when the row is built). Every row is `[open]` at M0.
+
+Anchors cite the gABI and the processor supplements through the numbered facts of `docs/sources.md` (`E1` to `E28`,
+`X1` to `X5`, anomalies `A1` to `A7`). The documents are in the local corpus `D:\reference\elf` and were read from the
+indexed text files (`docs/sources.md`, "How the corpus was reached"). Statements that are **unverified** and shape rows:
+every derived structure size and offset (E2), the note padding unit (A3), the absence of a program-header-count escape
+(A4) and whether real files overlap sections (A6).
+
+## Milestones
+
+| Milestone | Ends with | Rows |
+|---|---|---|
+| M0 | The gABI and the psABI parts found and read; `docs/sources.md`, this matrix and the stubs written; no parser code | (this file) |
+| M1 | Identification and the ELF header for both classes and byte orders, with hostile-input bounds | `ident.*`, `ehdr.*`, `hostile.noio`, `hostile.counts`, `hostile.overflow` |
+| M2 | Program headers and section headers, section bytes, names, groups, compressed-section headers | `phdr.*`, `shdr.*`, `hostile.divzero`, `hostile.truncate` |
+| M3 | String tables, symbols, relocation entries, notes, the dynamic section, the SysV hash, section bytes for `dwarfkit` | `str.*`, `sym.*`, `rel.*`, `note.*`, `dyn.*`, `hash.*`, `debug.*`, `hostile.loops`, `hostile.alloc` |
+| M4 | Measurement against real ELF files (Arch Linux under WSL), refusals reviewed, mutation record | `measure.*` |
+
+M0 is done: the gABI was read in full and the psABI parts it needed in part. What it did not settle is in
+`docs/sources.md` "Not found" (the Linux and GNU extensions) and "Unverified".
+
+## Obligations
+
+| Status | Obligation | Anchor | Test |
+|---|---|---|---|
+| [open] | `ident.magic`: the first 4 bytes are 0x7f, `E`, `L`, `F`; anything else, or a buffer under 16 bytes, is `NotElf`, never a panic (M1) | E7 | `ident::wrong_magic_is_not_elf`; `ident::buffer_shorter_than_ident_is_refused` |
+| [open] | `ident.class`: `EI_CLASS` 1 selects the 32-bit layout and 2 the 64-bit layout; 0 and every other value is refused with the byte in the error; an ELFCLASS32 file with machine 62 (x32) is accepted, class is never inferred from `e_machine` (M1) | E7, X2 | `ident::class_1_and_2_select_layouts`; `ident::class_0_and_3_are_refused`; `ident::class_comes_from_ident_not_machine` |
+| [open] | `ident.data`: `EI_DATA` 1 is little-endian and 2 big-endian; 0 and others are refused; every multi-byte field of every structure is read in that order, and the same bytes written in both orders read to the same values (M1) | E7, E8 | `ident::data_1_and_2_select_byte_order`; `ident::data_0_and_3_are_refused`; `ident::same_file_in_both_orders_reads_equal` |
+| [open] | `ident.version-osabi`: `EI_VERSION`, `EI_OSABI` and `EI_ABIVERSION` are kept raw; OSABI is named only for the values of the gABI table (0 to 18 as listed, 64 to 255 architecture-specific); a version other than 1 and non-zero padding are reported violations, never refusals (M1) | E7 | `ident::osabi_and_abiversion_kept_raw`; `ident::osabi_named_from_the_table`; `ident::version_not_1_and_nonzero_pad_are_violations_not_errors` |
+| [open] | `ehdr.layout32`: the 52-byte ELF32 header is read at the offsets of E2 (derived from the field order and natural alignment; confirmed against `e_ehsize` of real files in M4) (M1) | E1, E2 | `ehdr::elf32_fields_at_derived_offsets` |
+| [open] | `ehdr.layout64`: the 64-byte ELF64 header is read at the offsets of E2 (`e_entry`, `e_phoff`, `e_shoff` are 8 bytes; `e_flags` follows at 48) (M1) | E1, E2 | `ehdr::elf64_fields_at_derived_offsets` |
+| [open] | `ehdr.type`: `e_type` is kept raw and named for 0 to 4; 0xfe00 to 0xfeff are OS-specific and 0xff00 to 0xffff processor-specific, reported as such, never refused (M1) | E3 | `ehdr::type_named_for_0_to_4`; `ehdr::os_and_proc_ranges_are_classified_not_refused` |
+| [open] | `ehdr.machine`: `e_machine` is kept raw as a u16 and named for a stated subset (the numbers of E4, including 3, 8, 20, 21, 40, 62, 183, 243); unknown values are kept, not refused; the duplicate row for 160 in the extracted table is not a second name (M1) | E4, X1, X3 | `ehdr::machine_named_for_the_subset`; `ehdr::unknown_machine_is_kept_raw` |
+| [open] | `ehdr.sizes`: `e_ehsize`, `e_phentsize` and `e_shentsize` larger than the structure are tolerated (the extra bytes are ignored, E2); a smaller `e_phentsize` or `e_shentsize` is an error only when that table is read; a wrong `e_ehsize` is a reported violation; none is refused up front (M1) | E2 | `ehdr::larger_entry_sizes_are_tolerated`; `ehdr::smaller_entry_size_is_refused_only_when_the_table_is_read`; `ehdr::wrong_ehsize_is_a_violation` |
+| [open] | `ehdr.shnum-escape`: `e_shnum` 0 with `e_shoff` non-zero means the real count is `sh_size` of section header 0 (read as u64 in ELF64); a count below 0xff00 in the escape slot is a reported violation; the escaped count is bounded by the buffer and the cap before use (M1) | E6, E9 | `ehdr::zero_shnum_reads_count_from_shdr0`; `ehdr::escape_count_beyond_the_buffer_is_refused`; `ehdr::no_section_headers_when_shoff_is_zero` |
+| [open] | `ehdr.shstrndx-escape`: `e_shstrndx` 0xffff means the real index is `sh_link` of section header 0; an index at or beyond the section count is refused when names are read, not when the header is parsed; `SHN_UNDEF` means no names (M1) | E6, E17 | `ehdr::shstrndx_escape_reads_sh_link_of_shdr0`; `ehdr::shstrndx_out_of_range_refused_on_name_lookup`; `ehdr::shstrndx_zero_means_no_names` |
+| [open] | `ehdr.no-tables`: a file with `e_phoff` 0 or `e_phnum` 0 has no program headers, and one with `e_shoff` 0 has no section headers; both are valid (a stripped file, a relocatable file); a table whose offset and size do not fit the buffer is refused (M1) | E2, E5 | `ehdr::no_program_headers_is_valid`; `ehdr::no_section_headers_is_valid`; `ehdr::table_past_the_buffer_is_refused` |
+| [open] | `phdr.layout`: program headers are read at the offsets of E2 for both classes (ELF64 puts `p_flags` second); each is returned with its raw type, flags, offset, addresses and sizes (M2) | E2, E22 | `phdr::elf32_phdr_fields`; `phdr::elf64_phdr_fields_flags_second` |
+| [open] | `phdr.types`: `p_type` is kept raw and named for 0 to 7; 0x60000000 to 0x6fffffff OS and 0x70000000 to 0x7fffffff processor ranges are classified; the x86-64 `PT_GNU_EH_FRAME` 0x6474e550 is named only under machine 62 (M2) | E22, X4 | `phdr::types_0_to_7_named`; `phdr::ranges_are_classified`; `phdr::gnu_eh_frame_named_for_x86_64_only` |
+| [open] | `phdr.segment-bytes`: a segment's file bytes are `p_offset .. p_offset + p_filesz` checked in u64 against the buffer; a segment past the buffer is refused when its bytes are asked for, and the other segments stay readable (M2) | E22 | `phdr::segment_bytes_within_the_buffer`; `phdr::segment_past_the_buffer_is_refused_on_access`; `phdr::offset_plus_size_overflow_is_refused` |
+| [open] | `phdr.rules`: the loader rules are reported as violations, never refusals: `p_filesz` above `p_memsz`; `PT_LOAD` not ascending by `p_vaddr`; `PT_INTERP` or `PT_PHDR` twice or after a `PT_LOAD`; `p_align` not 0, 1 or a power of two, or `p_vaddr` and `p_offset` not congruent modulo `p_align` (a zero `p_align` never divides) (M2) | E22 | `phdr::filesz_above_memsz_is_reported`; `phdr::load_order_violation_is_reported`; `phdr::interp_and_phdr_rules_are_reported`; `phdr::align_rules_are_reported_and_zero_never_divides` |
+| [open] | `phdr.interp`: the `PT_INTERP` path is handed out as the bytes up to the first NUL inside the segment; no NUL inside the segment is an error, not a read past it (M2) | E22, E5 | `phdr::interp_path_is_nul_bounded`; `phdr::interp_without_nul_is_refused` |
+| [open] | `shdr.layout`: section headers are read at the offsets of E2 for both classes (`sh_flags`, `sh_addr`, `sh_offset`, `sh_size`, `sh_addralign`, `sh_entsize` widen to 8 bytes in ELF64) (M2) | E2, E9 | `shdr::elf32_shdr_fields`; `shdr::elf64_shdr_fields` |
+| [open] | `shdr.index0`: section header 0 is the reserved null entry: it is returned as such, its `sh_size` and `sh_link` are the escapes of `ehdr.*-escape`, and a non-zero `sh_type` or `sh_info` there is a reported violation (M2) | E12 | `shdr::index0_is_the_null_section`; `shdr::index0_with_nonzero_type_is_a_violation` |
+| [open] | `shdr.types-flags`: `sh_type` is kept raw and named for 0 to 11 and 14 to 18 (12 and 13 are not in the gABI table); the OS, processor and user ranges are classified; `sh_flags` keeps every bit, including `SHF_MASKOS` and `SHF_MASKPROC` bits and the unnamed ones (M2) | E10, E11 | `shdr::types_named_and_12_13_left_raw`; `shdr::flags_keep_unnamed_bits`; `shdr::ranges_are_classified` |
+| [open] | `shdr.data`: section bytes are `sh_offset .. sh_offset + sh_size` checked in u64 against the buffer; `SHT_NOBITS` yields no bytes and its offset is never checked; a section past the buffer is refused on access only (M2) | E9, E10 | `shdr::section_bytes_within_the_buffer`; `shdr::nobits_has_no_bytes_and_unchecked_offset`; `shdr::section_past_the_buffer_is_refused_on_access` |
+| [open] | `shdr.names`: a section name is the NUL-terminated string at `sh_name` in the section named by `e_shstrndx`; no name table, `sh_name` 0, or an index outside the table gives no name or an error as `str.*` says, never a panic; two sections may share a name (M2) | E9, E17 | `shdr::names_come_from_shstrtab`; `shdr::zero_name_is_empty`; `shdr::duplicate_names_are_allowed` |
+| [open] | `shdr.links`: `sh_link` and `sh_info` are kept raw and interpreted only by the per-type table E13; an index that table says is a section index but is at or past the section count is a reported violation and the link reads as absent (M2) | E13 | `shdr::link_interpreted_per_type`; `shdr::link_out_of_range_is_a_violation_and_absent` |
+| [open] | `shdr.overlap`: overlapping section byte ranges, a section overlapping a header table, and gaps are reported facts, never refusals (real linked files may leave inactive space, E9; `SHT_NOBITS` is excluded from the check) (M2) | E9 | `shdr::overlap_is_reported_not_refused`; `shdr::gaps_are_allowed` |
+| [open] | `shdr.compressed`: a section with `SHF_COMPRESSED` is handed out as raw compressed bytes plus its parsed compression header (12 bytes ELF32, 24 bytes ELF64, derived); `ch_type` 1 is named zlib; the crate never decompresses (owner decision D3); a section shorter than its header is refused on access (M2) | E14 | `shdr::compressed_section_header_parsed_raw_bytes_kept`; `shdr::short_compressed_section_is_refused`; `shdr::ch_size_is_never_used_to_allocate` |
+| [open] | `shdr.group`: a `SHT_GROUP` section is returned as its flag word (`GRP_COMDAT` 0x1, the mask bits kept) and the member section indices, read lazily; a size that is not a multiple of 4 or under 4 is an error on access (M2) | E15 | `shdr::group_flag_word_and_members`; `shdr::group_size_not_a_multiple_of_4_is_refused` |
+| [open] | `str.table`: a string at index `i` of a string-table section is the bytes from `i` up to the first NUL inside the section; `i` at or past the size, or no NUL before the end, is an error, never a read past the section; index 0 is the empty string; an empty table accepts only index 0; indices may point into the middle of a string (M3) | E17 | `strings::string_at_index_stops_at_nul`; `strings::index_past_the_section_is_refused`; `strings::unterminated_string_is_refused`; `strings::empty_table_accepts_only_zero`; `strings::suffix_indexes_work` |
+| [open] | `str.section-type`: a string lookup on a section that is not `SHT_STRTAB` is refused unless the caller asks for the lookup by name explicitly; the table's own first and last byte rule (both NUL) is a reported violation (M3) | E10, E17 | `strings::non_strtab_is_refused`; `strings::missing_leading_or_trailing_nul_is_a_violation` |
+| [open] | `sym.layout`: symbols are read at the offsets of E2 (ELF32 16 bytes with `st_value` second; ELF64 24 bytes with `st_info`, `st_other`, `st_shndx` before `st_value`), lazily, one entry at a time (M3) | E2, E18 | `symbols::elf32_sym_fields`; `symbols::elf64_sym_fields_info_before_value` |
+| [open] | `sym.count`: the entry count is `sh_size / entry size`; `sh_entsize` 0 or different from the structure size is a reported violation and the structure size is used; a size that is not a multiple of the entry size reads the whole entries and reports the tail; no allocation is sized by the count (M3) | E9, E18 | `symbols::count_is_size_over_entry_size`; `symbols::entsize_zero_or_wrong_is_a_violation`; `symbols::partial_tail_entry_is_reported` |
+| [open] | `sym.info`: `st_info` splits into binding (high 4 bits) and type (low 4 bits) and `st_other` into visibility (the low 2 bits only); bindings 0 to 2, types 0 to 6 and visibilities 0 to 3 are named, the OS and processor ranges classified, nothing refused; `STT_GNU_IFUNC` is named by the psABIs but its number is defined in the Linux extensions to the gABI, which are not in the corpus, so that value stays raw (X5) (M3) | E18, X5 | `symbols::info_splits_bind_and_type`; `symbols::other_uses_low_two_bits`; `symbols::ranges_are_classified`; `symbols::gnu_ifunc_value_stays_raw` |
+| [open] | `sym.shndx`: `st_shndx` is a section index except `SHN_UNDEF` 0, `SHN_ABS` 0xfff1, `SHN_COMMON` 0xfff2 and the escape 0xffff; the escape reads the matching `Elf32_Word` of the `SHT_SYMTAB_SHNDX` section linked to the table; the value 0 there for a non-escape entry is a reported violation (M3) | E19, E20 | `symbols::special_indexes_are_named`; `symbols::xindex_reads_the_shndx_section`; `symbols::missing_shndx_section_for_escape_is_refused_on_access` |
+| [open] | `sym.names`: a symbol's name is looked up through the table's `sh_link` string section; `st_name` 0 is no name; the first entry must be the all-zero undefined symbol (reported if not); `sh_info` is the index of the first non-local symbol and a local symbol after it is reported (M3) | E13, E17, E18 | `symbols::names_through_sh_link`; `symbols::first_entry_must_be_null_is_reported`; `symbols::local_after_first_global_is_reported` |
+| [open] | `sym.tables`: the file's `SHT_SYMTAB` and `SHT_DYNSYM` sections are found by type, never by name; more than one of a type is kept (the gABI says a file may have only one now, but the crate does not refuse a second) (M3) | E10 | `symbols::symtab_and_dynsym_found_by_type`; `symbols::second_symtab_is_kept_not_refused` |
+| [open] | `rel.layout`: `SHT_REL` and `SHT_RELA` entries are read as 8 and 12 bytes (ELF32) and 16 and 24 bytes (ELF64); `r_info` splits into symbol (`>> 8`, type `& 0xff`) in ELF32 and (`>> 32`, `& 0xffffffff`) in ELF64; the crate lists entries and never applies one (M3) | E21 | `relocs::elf32_rel_and_rela`; `relocs::elf64_rel_and_rela`; `relocs::info_split_per_class` |
+| [open] | `rel.links`: a relocation section's `sh_link` is its symbol table and `sh_info` the section it applies to; relocation type numbers are processor-specific and are never named by this crate (M3) | E13, E21 | `relocs::rel_links_resolve`; `relocs::relocation_types_are_never_named` |
+| [open] | `note.entry`: a note is `namesz`, `descsz`, `type` (three 4-byte words in the file's byte order), then the name and the descriptor, each padded to the alignment unit; the name is returned without its NUL; `namesz` 0 is no name; the descriptor bytes are returned raw and never interpreted (M3) | E23 | `notes::note_fields_name_and_desc`; `notes::note_without_name_is_valid`; `notes::descriptor_is_raw_bytes` |
+| [open] | `note.padding`: the padding unit of the name and descriptor (the gABI says 4 bytes for ELF32 and 8 for ELF64) is **unverified against real files**: the crate implements the gABI rule behind a named setting, and the real-file measurement (`measure.notes`) decides the default; both readings are tested on hand-built bytes (M3) | E23 | `notes::padding_unit_4_reads_the_next_note`; `notes::padding_unit_8_reads_the_next_note` |
+| [open] | `note.walk`: walking a `SHT_NOTE` section or `PT_NOTE` segment advances by at least 12 bytes per note and ends at the end of the bytes; a name or descriptor running past the end, or a padded length that overflows u64, is an error for that note and stops the walk; the walk terminates on any input (M3) | E23 | `notes::walk_ends_at_the_section_end`; `notes::overlong_name_or_desc_stops_the_walk`; `notes::walk_always_makes_progress` |
+| [open] | `dyn.layout`: dynamic entries are 8 bytes (ELF32) or 16 bytes (ELF64): a signed tag and a value that is either an integer or an address; both are returned; the walk ends at the first `DT_NULL`, or at the end of the section or segment if there is none (reported, not refused) (M3) | E25 | `dynamic::elf32_and_elf64_dyn_entries`; `dynamic::walk_ends_at_dt_null`; `dynamic::missing_dt_null_is_reported_not_refused` |
+| [open] | `dyn.tags`: tags 0 to 34 of the gABI table are named (`DT_ENCODING` and `DT_PREINIT_ARRAY` both print as 32 in the extracted text: the crate keeps the number, names it `PREINIT_ARRAY`, and records the conflict); the value-or-address kind comes from the even and odd rule of E25 outside the two compatibility ranges (M3) | E25 | `dynamic::tags_named_from_the_table`; `dynamic::even_odd_rule_picks_the_value_kind`; `dynamic::tag_32_conflict_is_recorded` |
+| [open] | `dyn.strings`: `DT_NEEDED`, `DT_SONAME`, `DT_RPATH` and `DT_RUNPATH` values are offsets into the table at `DT_STRTAB` of size `DT_STRSZ`; the address is mapped to a file offset through the `PT_LOAD` segments with checked arithmetic, and a string outside that table or outside the buffer is an error for that entry (M3) | E25 | `dynamic::needed_names_resolve_through_strtab`; `dynamic::address_not_in_any_load_segment_is_refused`; `dynamic::offset_past_strsz_is_refused` |
+| [open] | `dyn.flags`: `DT_FLAGS` keeps all bits and names 0x1, 0x2, 0x4, 0x8 and 0x10; the relocation-table, init and fini tags are returned as address and size pairs without resolving or applying them (M3) | E25 | `dynamic::flags_keep_unnamed_bits`; `dynamic::address_size_pairs_returned_unresolved` |
+| [open] | `hash.sysv`: a `SHT_HASH` table is read as `nbucket`, `nchain`, buckets, chains (4-byte words); the gABI hash function is implemented and a lookup walks at most `nchain` steps and never divides when `nbucket` is 0; the GNU hash table is **not found** in the corpus and is not read (owner decision D8) (M3) | E26 | `dynamic::sysv_hash_function_known_values`; `dynamic::lookup_follows_the_chain`; `dynamic::zero_nbucket_never_divides`; `dynamic::chain_loop_is_bounded_by_nchain` |
+| [open] | `debug.bytes`: any section is handed out by name as bytes with its `SHF_COMPRESSED` bit visible; the `.debug_*` and `.zdebug_*` names get no special parsing; the crate contains no DWARF decoding, which belongs to `dwarfkit` (M3) | E16, E14 | `debug::debug_sections_are_plain_sections`; `debug::compressed_flag_is_visible_on_debug_sections` |
+| [open] | `debug.no-dwarf`: no module of the crate decodes LEB128, abbreviation tables, line programs or any DWARF structure (checked by a source grep, as `lint.rs`) (M3) | PLAN.md | `debug::crate_has_no_dwarf_decoding` |
+| [open] | `hostile.noio`: the core has no `std::fs`, `std::net`, clock or randomness, and no `unsafe`; enforced by the lint table (`unsafe_code = "forbid"`) and a grep test (M1) | PLAN.md | `lint::core_has_no_io_and_no_unsafe` |
+| [open] | `hostile.counts`: every count and size taken from a header (`e_phnum`, the escaped `e_shnum`, `sh_size`, `p_filesz`, `namesz`, `descsz`, `DT_STRSZ`) is checked against the buffer and a named cap before it sizes an allocation or a loop; the caps are in a `Limits` value with documented defaults (`docs/sources.md`, "Hostile-input caps") (M1) | docs/sources.md | `hostile::counts_beyond_the_buffer_are_refused`; `hostile::caps_are_named_and_lowerable` |
+| [open] | `hostile.overflow`: every offset plus length is computed in u64 with checked arithmetic and compared with the buffer length; `0xffffffff`, `0xffffffffffffffff` and values that wrap give an error on each structure, never a panic or a wrapped small range (M1) | docs/sources.md | `hostile::offsets_that_wrap_are_refused`; `hostile::max_values_in_every_offset_field` |
+| [open] | `hostile.divzero`: no field is a divisor unchecked: `sh_entsize`, `p_align`, `nbucket` and the entry sizes never divide or take a remainder when zero (M2) | docs/sources.md | `hostile::zero_divisors_never_panic` |
+| [open] | `hostile.loops`: every walk (notes, dynamic entries, hash chains, group members, string scans) ends within the input and within its cap on any bytes, including one that makes no progress (M3) | docs/sources.md | `hostile::degenerate_notes_dynamic_and_hash_terminate` |
+| [open] | `hostile.truncate`: truncating a valid hand-built file at every structure boundary and flipping each byte of the ident, the headers and the first entries never panics, through every public reader (headers, sections, symbols, notes, dynamic) (M2) | docs/sources.md | `hostile::truncation_and_bitflip_sweep_never_panics` |
+| [open] | `hostile.alloc`: no field sizes an allocation before it is checked against the buffer and a cap; crafted counts fail with an error, not an abort. A counting allocator needs `unsafe` and cannot live in this crate: the proof is a separate non-published probe crate, as in `vhdkit-allocprobe` (owner decision D7) (M3) | docs/sources.md | `hostile::crafted_counts_and_lengths_error_without_allocating` |
+| [open] | `measure.wsl`: gated on `ELFREADER_REAL_DIR`, every ELF file under a directory (the Arch WSL distribution's `/usr/bin` and `/usr/lib` reached through `\\wsl$`, or a copy outside the repository) parses with its headers, sections, symbols and dynamic table read, and `e_ehsize`, `e_phentsize` and `e_shentsize` equal the derived structure sizes; nothing is copied into the repository, and the run is skipped loudly when the variable is unset (M4) | docs/sources.md "Real files" | `real::every_elf_file_in_the_directory_reads`; `real::entry_sizes_match_the_derived_structure_sizes` |
+| [open] | `measure.notes`: the note padding unit (`note.padding`) is settled by reading the notes of the real files with both readings and keeping the one that consumes every section exactly (M4) | E23 | `real::note_padding_reading_consumes_real_sections_exactly` |
+| [open] | `measure.refusals`: a hard refusal that no real file needs is a bug (the `pekit` lesson): every file refused in the real run is listed with its reason and either justified in `docs/sources.md` or turned into a reported violation (M4) | docs/sources.md | `real::refusals_in_the_real_run_are_justified` |
+| [open] | `measure.mutation`: a row becomes `[ok]` only when its test was seen to fail with the behaviour broken once and passed again after the revert; the mutation record for each closed row is kept in `ROADMAP.md`'s notes (M4) | AGENTS.md invariant 5 | `real::mutation_record_exists_for_every_closed_row` |
+
+## Hostile-input caps
+
+The caps are named constants in a `Limits` value, lowerable by the caller, each tested by `hostile.counts`; proposed
+defaults are in `docs/sources.md`, "Hostile-input caps an ELF reader needs" (sections 1,048,576; program headers 65,535;
+dynamic entries 65,536; notes per walk 1,048,576). Counts, offsets and sizes in headers are checked against the buffer
+and a cap **before** they size anything: no `Vec::with_capacity`, no `repeat(n)` and no loop bound comes from a file
+field unchecked; tables are read lazily, one entry at a time, from the borrowed buffer; every `offset + length` is
+`u64` arithmetic compared with the buffer length (`hostile.overflow`).
+
+## Plan for later (recorded, not done at M0)
+
+1. **Measure against real files (M4, `measure.wsl`).** The Arch Linux WSL 2 distribution on this machine holds about
+   2,136 files in `/usr/bin` and 2,834 `*.so*` entries in `/usr/lib` (x86-64, class 2, little-endian; `docs/sources.md`,
+   "Real files"). A gated test, `ELFREADER_REAL_DIR=\\wsl$\archlinux\usr\bin` (or a copy outside the repository), reads
+   every ELF file read-only and compares `e_ehsize`, `e_phentsize` and `e_shentsize` with the derived sizes (E2), settles
+   the note padding (A3), and lists every refusal. Git for Windows and Docker directories hold no ELF files. Nothing is
+   copied into the repository. Missing coverage to arrange: big-endian files, ELF32 files and relocatable objects
+   (Rust `.rlib` members and `.o` files from a toolchain build are candidates), which the owner may need to supply.
+2. **Mutation checks.** A row is `[ok]` only when its test was seen to fail with the behaviour broken once (break it, run
+   the test, watch it fail, revert, watch it pass). The record of each closed row (what was broken, which test failed)
+   goes in a "Mutation record" section of this file; `measure.mutation` checks that every `[ok]` row has one.
+3. **Treat a hard refusal that nothing depends on as a bug** (the `pekit` lesson: the 0x80 file alignment drivers).
+   Every rule the gABI states about *well-formed* files (E9 non-overlap, E22 ordering, E18 local-first order) is a
+   reported violation; only an input that cannot be read as bytes is an error.
+4. **Feed `dwarfkit`.** `debug.bytes` hands out the `.debug_*` sections and the byte order; the M4 real-file work should
+   produce DWARF-carrying files for `dwarfkit`'s own measurement. The two projects never import each other.
+
+## Owner decisions
+
+- **D1, the name.** `elfkit` is taken on crates.io (0.0.7). `elfwire` was free but the `-wire` suffix is for non-Rust
+  libraries. `objkit` and then `elfobjkit` were considered; the owner's **final choice is `elfreader`: free on crates.io,
+  PyPI, npm and in `D:\code` on 2026-12-04, no one-keystroke neighbour in the PyPI snapshot.** `objkit` (free on crates.io
+  and PyPI, taken on npm) is reserved for a later facade over `pekit`, `elfreader`, `dwarfkit` (and a Mach-O crate), see
+  `PLAN.md`; it is not built. Trademarks not checked; `publish = false` stays. `dwarfkit`'s documents still call the ELF
+  sibling `elfkit`; the coordinator updates them.
+- **D2, input type.** Recommendation: a `ByteSource`-style trait with positioned exact reads, as `pekit` D4 and `vhdkit` do,
+  with a byte-slice implementation, so an ELF inside a VHDX, a WIM or an archive is read without copying; settled with
+  `diskkit`'s decision before M1 code. The alternative is `&[u8]` only, which is simpler for tables and strings handed out
+  as borrowed slices; the caps above assume a borrowed buffer.
+- **D3, compressed sections.** The crate parses the compression header and hands out the compressed bytes, and never
+  decompresses (`dwarfkit` expects already-decompressed sections, its D3). Who decompresses is open: a dependency-free
+  inflate inside this crate (about the size of a small module; needs a source for DEFLATE, RFC 1950 and RFC 1951 are in
+  `primarysource`'s corpus) or a caller-supplied callback, as the digest function is in `pekit`. Recommendation: a
+  caller-supplied function, no inflate here.
+- **D4, caps.** Recommendation: the named constants of "Hostile-input caps" with a builder to lower them; the owner picks
+  the defaults.
+- **D5, other object formats.** Out: Mach-O, COFF objects, `ar` archives (gABI chapter 7 is not in the corpus). The crate is
+  ELF only; a common view over several formats is the reserved `objkit` facade (`PLAN.md`), not a milestone here. PE stays
+  `pekit`; DWARF stays `dwarfkit`.
+- **D6, licence text.** The gABI is "All rights reserved" (SCO/Xinuos). The crate states facts and layouts in its own
+  words and copies no text. Whether that is enough is for the owner.
+- **D7, allocation probe.** `hostile.alloc` needs a counting allocator, which needs `unsafe` and cannot live in this crate:
+  a separate non-published probe crate, as `vhdkit-allocprobe` and `pekit`'s open row. Owner approves the extra crate.
+- **D8, the Linux and GNU extensions.** The Linux Extensions to the gABI (named by the x86-64 psABI, the GNU hash table,
+  symbol version sections, `.note.gnu.build-id`, `.note.gnu.property`, `STT_GNU_IFUNC`'s number) are not in the corpus.
+  Only the owner can supply them (or have them fetched into `D:\reference\elf`); until then those values are kept raw and
+  the note descriptors are handed out unread.
+- **D9, registration.** Registering this project in `PORTFOLIO.md` and `projecthub` is the coordinator's step; not done
+  here. No GitHub repository was created and nothing was pushed.
