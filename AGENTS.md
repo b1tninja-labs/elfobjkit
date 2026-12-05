@@ -7,8 +7,10 @@ open owner decisions, `docs/sources.md` the specification spine and what is unve
 `../diskkit/PLAN.md`; the model project is `../pekit`. The project is not registered in `PORTFOLIO.md` or `projecthub`;
 the coordinator does that.
 
-State: **M0 only.** The documents are written and every row of `ROADMAP.md` is `[open]` with `#[ignore]` stubs under
-`tests/`; there is no parser code (`src/lib.rs` holds only the scaffold). Next is M1 (`ident.*`, `ehdr.*`).
+State: **M1 is built** (see `ROADMAP.md`, "Mutation record"): `Ident`, `Header` (both classes, both byte orders),
+`Header::program_table`, `Header::section_table` (with the section-count escape) and `Header::section_names_index`, `Limits`,
+`Error` and `Violation`. 15 rows are `[ok]`; the rest are `[open]` with `#[ignore]` stubs under `tests/`. Next is M2 (program
+and section headers, section bytes; `phdr.*`, `shdr.*`).
 
 ## Commands
 

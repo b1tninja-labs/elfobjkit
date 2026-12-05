@@ -185,3 +185,25 @@ Files for the M4 measurement exist on this machine (checked 2026-12-04, nothing 
 - Not looked for: `.rlib` archives and `.o` files from Rust toolchains (relocatable objects; useful for `ET_REL` rows and
   for `dwarfkit`, M4 task), and big-endian or 32-bit files (none expected on this machine: `ET_REL`, big-endian and ELF32
   rows rest on hand-built images until an owner supplies a file).
+
+## Build notes (M1, 2026-12-04)
+
+What the code reads, and the choices made where the documents are silent. Every image in the tests is **hand-built** from
+E1 to E8 with the offsets written out in `tests/common/mod.rs`; none is from a real file, so the derived offsets of E2 are
+still only as checked as the gABI's field order allows (`measure.wsl` confirms them).
+
+- Input is `&[u8]` (`ROADMAP.md` D2 is still open); every table is located and range-checked, never copied.
+- E7: class and byte order come from `e_ident` only. `EI_VERSION` other than 1 and non-zero padding are reported violations; a
+  class or data byte other than 1 and 2 is the only identification failure besides the magic.
+- E5, E6: `e_phoff` 0 or `e_phnum` 0 means no program header table; `e_shoff` 0 means no section header table. `e_shnum` 0
+  with a non-zero `e_shoff` is read as the section-count escape (`sh_size` of section header 0), as the gABI says; an escaped
+  count below 0xff00 is reported. A file whose `e_shnum` is 0 and `e_shoff` is non-zero but which was **not** written to use
+  the escape would be read as one: the escaped count is then whatever header 0 holds (often 0, which gives no table).
+- E6: `e_shstrndx` 0xffff reads `sh_link` of header 0. The index is checked against the section count when names are asked
+  for (`Header::section_names_index`), not when the header is parsed; `e_shstrndx` values from 0xff01 to 0xfffe are plain
+  indices (and out of range for any real count).
+- E2: `e_phentsize` and `e_shentsize` smaller than the structure are an error only when that table is located; larger
+  values are accepted; `e_ehsize` is reported when it differs from 52 or 64 and never refused.
+- Caps (this crate's, owner D4): 1,048,576 sections; 65,535 program headers; 65,536 dynamic entries and 1,048,576 notes are
+  declared in `Limits` for M3.
+- Machine names are the subset 0, 3, 8, 20, 21, 40, 62, 183, 243 (E4, X1, X3); everything else is raw.
