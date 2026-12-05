@@ -3,14 +3,20 @@
 //! M1 reads the identification and the ELF header of both classes and both byte orders and locates the program and
 //! section header tables; M2 reads both tables, segment and section bytes, section names, groups and compression headers; see `ROADMAP.md` for what is built and `docs/sources.md` for where each layout comes from.
 
+pub mod debug;
+pub mod dynamic;
 pub mod elf;
 pub mod error;
 pub mod header;
 pub mod ident;
 pub mod limits;
+pub mod note;
 pub mod phdr;
 mod rd;
+pub mod reloc;
 pub mod shdr;
+pub mod strtab;
+pub mod symbol;
 
 pub use elf::{Compression, Elf, Group};
 pub use error::{Error, Violation};

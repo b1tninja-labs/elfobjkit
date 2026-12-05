@@ -7,6 +7,7 @@ use crate::limits::Limits;
 use crate::phdr::{PT_INTERP, PT_LOAD, PT_PHDR, ProgramHeader, ProgramHeaders};
 use crate::rd::{Rd, range};
 use crate::shdr::{SHF_COMPRESSED, SHT_GROUP, SHT_NOBITS, SHT_NULL, SectionHeader, SectionHeaders};
+use crate::strtab::string_at;
 
 /// A parsed compression header and the compressed bytes that follow it (E14). Nothing is decompressed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,31 +85,13 @@ impl Group<'_> {
 /// a damaged program header table does not hide the sections.
 #[derive(Debug, Clone)]
 pub struct Elf<'a> {
-    bytes: &'a [u8],
+    pub(crate) bytes: &'a [u8],
     /// The ELF header.
     pub header: Header,
-    limits: Limits,
+    pub(crate) limits: Limits,
     program: Result<Option<Table>, Error>,
     sections: Result<Option<Table>, Error>,
     names: Result<Option<u32>, Error>,
-}
-
-/// The string at `index` of the string table `table`, without its NUL (E17).
-fn string_at(table: &[u8], index: u64) -> Result<&[u8], Error> {
-    if index == 0 {
-        return Ok(&[]);
-    }
-    let size = table.len() as u64;
-    let start = usize::try_from(index)
-        .ok()
-        .filter(|&s| s < table.len())
-        .ok_or(Error::BadStringIndex { index, size })?;
-    let tail = &table[start..];
-    let end = tail
-        .iter()
-        .position(|&b| b == 0)
-        .ok_or(Error::Unterminated { what: "string" })?;
-    Ok(&tail[..end])
 }
 
 impl<'a> Elf<'a> {
