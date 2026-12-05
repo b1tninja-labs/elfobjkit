@@ -79,6 +79,20 @@ pub enum Error {
         /// The number of sections.
         count: u64,
     },
+    /// A dynamic table entry the lookup needs is absent (for example `DT_STRTAB`).
+    MissingTag {
+        /// The tag, as `DT_STRTAB`.
+        what: &'static str,
+    },
+    /// A virtual address range lies in no `PT_LOAD` segment's file-backed bytes, or its arithmetic overflows (E25).
+    NotMapped {
+        /// What was being located.
+        what: &'static str,
+        /// The virtual address.
+        addr: u64,
+        /// The length in bytes.
+        len: u64,
+    },
 }
 
 impl fmt::Display for Error {
@@ -131,6 +145,13 @@ impl fmt::Display for Error {
                 write!(
                     f,
                     "{what} index {index} is not below the section count {count}"
+                )
+            }
+            Self::MissingTag { what } => write!(f, "the dynamic table has no {what}"),
+            Self::NotMapped { what, addr, len } => {
+                write!(
+                    f,
+                    "{what} at virtual address {addr:#x} length {len} is in no load segment"
                 )
             }
         }
@@ -225,5 +246,12 @@ pub enum Violation {
         section: u64,
         /// `"ELF header"`, `"program header table"` or `"section header table"`.
         what: &'static str,
+    },
+    /// The dynamic array ends with the bytes, without a `DT_NULL` (E25).
+    DynamicNotTerminated,
+    /// The dynamic array's bytes end inside an entry (the size is not a multiple of the entry size).
+    DynamicTrailingBytes {
+        /// Bytes after the last whole entry.
+        extra: u64,
     },
 }
