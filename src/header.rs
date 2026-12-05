@@ -2,8 +2,9 @@
 //! tables. Offsets and sizes are the derived ones of `docs/sources.md` E2.
 
 use crate::error::{Error, Violation};
-use crate::ident::{Class, Data, Ident};
+use crate::ident::{Class, Ident};
 use crate::limits::Limits;
+use crate::rd::{Rd, check_table};
 
 const EHDR32: u16 = 52;
 const EHDR64: u16 = 64;
@@ -75,70 +76,6 @@ pub struct Header {
     pub shnum: u16,
     /// `e_shstrndx`.
     pub shstrndx: u16,
-}
-
-/// Reads fixed offsets of one structure in the file's byte order; every read is bounds-checked.
-struct Rd<'a> {
-    b: &'a [u8],
-    data: Data,
-}
-
-impl Rd<'_> {
-    fn arr<const N: usize>(&self, off: usize) -> Result<[u8; N], Error> {
-        off.checked_add(N)
-            .and_then(|end| self.b.get(off..end))
-            .and_then(|s| <[u8; N]>::try_from(s).ok())
-            .ok_or(Error::Truncated {
-                need: (off + N) as u64,
-                have: self.b.len() as u64,
-            })
-    }
-
-    fn u16(&self, off: usize) -> Result<u16, Error> {
-        let a = self.arr::<2>(off)?;
-        Ok(match self.data {
-            Data::Lsb => u16::from_le_bytes(a),
-            Data::Msb => u16::from_be_bytes(a),
-        })
-    }
-
-    fn u32(&self, off: usize) -> Result<u32, Error> {
-        let a = self.arr::<4>(off)?;
-        Ok(match self.data {
-            Data::Lsb => u32::from_le_bytes(a),
-            Data::Msb => u32::from_be_bytes(a),
-        })
-    }
-
-    fn u64(&self, off: usize) -> Result<u64, Error> {
-        let a = self.arr::<8>(off)?;
-        Ok(match self.data {
-            Data::Lsb => u64::from_le_bytes(a),
-            Data::Msb => u64::from_be_bytes(a),
-        })
-    }
-}
-
-/// Checks `offset + entsize * count` against the buffer with checked `u64` arithmetic.
-fn check_table(
-    what: &'static str,
-    offset: u64,
-    entsize: u64,
-    count: u64,
-    file_len: usize,
-) -> Result<(), Error> {
-    let file_len = file_len as u64;
-    let total = entsize.checked_mul(count);
-    let end = total.and_then(|t| offset.checked_add(t));
-    match end {
-        Some(end) if end <= file_len => Ok(()),
-        _ => Err(Error::OutOfBounds {
-            what,
-            offset,
-            len: total.unwrap_or(u64::MAX),
-            file_len,
-        }),
-    }
 }
 
 impl Header {

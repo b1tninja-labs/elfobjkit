@@ -4,9 +4,13 @@
 #[allow(dead_code)]
 mod common;
 
-use common::Spec;
+use common::{DATA, Ph, Sh, Spec, all_specs};
 use elfreader::limits::{MAX_DYNAMIC_ENTRIES, MAX_NOTES, MAX_PROGRAM_HEADERS, MAX_SECTIONS};
-use elfreader::{Error, Header, Limits};
+use elfreader::phdr::{PT_INTERP, PT_LOAD, PT_NOTE};
+use elfreader::shdr::{
+    SHF_COMPRESSED, SHT_GROUP, SHT_NOBITS, SHT_PROGBITS, SHT_REL, SHT_STRTAB, SHT_SYMTAB,
+};
+use elfreader::{Elf, Error, Header, Limits};
 
 #[test]
 fn counts_beyond_the_buffer_are_refused() {
@@ -169,21 +173,211 @@ fn max_values_in_every_offset_field() {
 }
 
 #[test]
-#[ignore = "hostile.divzero: not built (ROADMAP.md)"]
 fn zero_divisors_never_panic() {
-    unimplemented!("hostile.divzero");
+    // `p_align` is the only field this milestone uses as a divisor; 0, 1, huge and odd values never divide or wrap.
+    // (`sh_entsize` and `nbucket` join with the symbol and hash rows.)
+    for spec in all_specs() {
+        for align in [
+            0u64,
+            1,
+            2,
+            3,
+            0x1000,
+            1 << 31,
+            u64::MAX,
+            1 << 63,
+            (1 << 63) + 1,
+        ] {
+            for (vaddr, offset) in [
+                (0u64, 0u64),
+                (u64::MAX >> 32, 1),
+                (0xffff_ffff, 0xffff_fffe),
+            ] {
+                let p = Ph {
+                    p_type: PT_LOAD,
+                    align,
+                    vaddr,
+                    offset,
+                    filesz: 1,
+                    memsz: 1,
+                    ..Ph::default()
+                };
+                let img = spec.build(&[p, p], &[], DATA);
+                let elf = Elf::parse(&img).unwrap();
+                let _ = elf.violations();
+            }
+        }
+        // Section headers with every alignment and entry size at its extremes.
+        for x in [0u64, 1, u64::MAX] {
+            let h = Sh {
+                addralign: x,
+                entsize: x,
+                size: x,
+                offset: x,
+                ..Sh::default()
+            };
+            let img = spec.build(&[], &[Sh::default(), h], DATA);
+            let elf = Elf::parse(&img).unwrap();
+            let _ = elf.violations();
+        }
+    }
+}
+
+/// Runs every public reader over `bytes` and discards the results: the only claim is that none panics.
+fn exercise(bytes: &[u8]) {
+    let Ok(elf) = Elf::parse(bytes) else { return };
+    let _ = elf.violations();
+    let _ = elf.interp();
+    if let Ok(phs) = elf.program_headers() {
+        for ph in phs.iter() {
+            let _ = elf.segment_bytes(&ph);
+            let _ = (
+                ph.type_name(),
+                ph.type_class(),
+                ph.type_name_for_machine(elf.header.machine),
+            );
+        }
+        let _ = phs.get(u64::MAX);
+    }
+    if let Ok(shs) = elf.section_headers() {
+        for sh in shs.iter() {
+            let _ = elf.section_bytes(&sh);
+            let _ = elf.section_name(&sh);
+            let _ = elf.compression(&sh);
+            let _ = elf.group(&sh).map(|g| g.map(|g| g.iter().count()));
+            let _ = (elf.linked_section(&sh), elf.info_section(&sh));
+            let _ = (sh.type_name(), sh.type_class(), sh.unnamed_flag_bits());
+        }
+        let _ = shs.get(u64::MAX);
+    }
+}
+
+/// A valid image that uses every structure the readers know: three segments and a dozen sections.
+fn rich(spec: &Spec) -> Vec<u8> {
+    let mut spec = spec.clone();
+    spec.shstrndx = 1;
+    let phs = [
+        Ph {
+            p_type: PT_INTERP,
+            offset: DATA as u64,
+            filesz: 8,
+            ..Ph::default()
+        },
+        Ph {
+            p_type: PT_LOAD,
+            offset: 0,
+            vaddr: 0x1000,
+            filesz: 0x500,
+            memsz: 0x600,
+            align: 0x1000,
+            flags: 5,
+            ..Ph::default()
+        },
+        Ph {
+            p_type: PT_NOTE,
+            offset: DATA as u64 + 8,
+            filesz: 16,
+            ..Ph::default()
+        },
+    ];
+    let d = DATA as u64;
+    let shs = [
+        Sh::default(),
+        Sh {
+            sh_type: SHT_STRTAB,
+            offset: d + 32,
+            size: 16,
+            ..Sh::default()
+        },
+        Sh {
+            sh_type: SHT_PROGBITS,
+            name: 1,
+            offset: d,
+            size: 8,
+            ..Sh::default()
+        },
+        Sh {
+            sh_type: SHT_NOBITS,
+            name: 3,
+            offset: d,
+            size: 100,
+            ..Sh::default()
+        },
+        Sh {
+            sh_type: SHT_GROUP,
+            name: 5,
+            offset: d + 48,
+            size: 12,
+            link: 5,
+            ..Sh::default()
+        },
+        Sh {
+            sh_type: SHT_SYMTAB,
+            link: 1,
+            info: 1,
+            offset: d + 64,
+            size: 24,
+            ..Sh::default()
+        },
+        Sh {
+            sh_type: SHT_REL,
+            link: 5,
+            info: 2,
+            name: 7,
+            offset: d + 96,
+            size: 16,
+            ..Sh::default()
+        },
+        Sh {
+            sh_type: SHT_PROGBITS,
+            flags: SHF_COMPRESSED,
+            offset: d + 128,
+            size: 40,
+            ..Sh::default()
+        },
+    ];
+    let mut img = spec.build(&phs, &shs, DATA + 256);
+    img[DATA..DATA + 8].copy_from_slice(b"/lib/ld ");
+    img[DATA + 32..DATA + 48].copy_from_slice(b" .a .b .c .d    ");
+    for (i, b) in img[DATA + 48..DATA + 60].iter_mut().enumerate() {
+        *b = u8::try_from(i).unwrap();
+    }
+    img
+}
+
+#[test]
+fn truncation_and_bitflip_sweep_never_panics() {
+    for spec in all_specs() {
+        let img = rich(&spec);
+        // The untouched image reads: the sweep starts from something that works.
+        let elf = Elf::parse(&img).unwrap();
+        assert_eq!(elf.program_headers().unwrap().len(), 3);
+        assert_eq!(elf.section_headers().unwrap().len(), 8);
+        exercise(&img);
+        // Truncated at every length, so at every structure boundary.
+        let mut parsed = 0;
+        for n in 0..=img.len() {
+            exercise(&img[..n]);
+            parsed += usize::from(Elf::parse(&img[..n]).is_ok());
+        }
+        assert!(parsed > 0 && parsed <= img.len());
+        // Every byte of the identification, header, tables and the start of the data, replaced by four values.
+        let mut work = img.clone();
+        for i in 0..DATA + 64 {
+            let keep = work[i];
+            for v in [0x00u8, 0x01, 0x80, 0xff] {
+                work[i] = v;
+                exercise(&work);
+            }
+            work[i] = keep;
+        }
+    }
 }
 
 #[test]
 #[ignore = "hostile.loops: not built (ROADMAP.md)"]
 fn degenerate_notes_dynamic_and_hash_terminate() {
     unimplemented!("hostile.loops");
-}
-
-#[test]
-#[ignore = "hostile.truncate: not built (ROADMAP.md)"]
-fn truncation_and_bitflip_sweep_never_panics() {
-    unimplemented!("hostile.truncate");
 }
 
 #[test]

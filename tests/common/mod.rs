@@ -78,7 +78,7 @@ impl Spec {
         if self.is32() { 52 } else { 64 }
     }
 
-    fn put(&self, v: &mut [u8], off: usize, val: u64, n: usize) {
+    pub fn put(&self, v: &mut [u8], off: usize, val: u64, n: usize) {
         let le = val.to_le_bytes();
         for i in 0..n {
             let b = le[i];
@@ -153,4 +153,123 @@ impl Spec {
             self.put(v, off + 40, u64::from(link), 4);
         }
     }
+}
+
+/// Where tests put section and segment contents: after the headers and tables of any test image.
+pub const DATA: usize = 0x400;
+
+/// A program header with the fields of E2 (widened to u64).
+#[derive(Clone, Copy, Default)]
+pub struct Ph {
+    pub p_type: u32,
+    pub flags: u32,
+    pub offset: u64,
+    pub vaddr: u64,
+    pub paddr: u64,
+    pub filesz: u64,
+    pub memsz: u64,
+    pub align: u64,
+}
+
+/// A section header with the fields of E2 (widened to u64).
+#[derive(Clone, Copy, Default)]
+#[allow(clippy::struct_field_names)]
+pub struct Sh {
+    pub name: u32,
+    pub sh_type: u32,
+    pub flags: u64,
+    pub addr: u64,
+    pub offset: u64,
+    pub size: u64,
+    pub link: u32,
+    pub info: u32,
+    pub addralign: u64,
+    pub entsize: u64,
+}
+
+impl Spec {
+    /// Writes a program header at `at`, using the E2 offsets written out here (not the crate's).
+    pub fn put_ph(&self, v: &mut [u8], at: usize, p: &Ph) {
+        if self.is32() {
+            self.put(v, at, u64::from(p.p_type), 4);
+            self.put(v, at + 4, p.offset, 4);
+            self.put(v, at + 8, p.vaddr, 4);
+            self.put(v, at + 12, p.paddr, 4);
+            self.put(v, at + 16, p.filesz, 4);
+            self.put(v, at + 20, p.memsz, 4);
+            self.put(v, at + 24, u64::from(p.flags), 4);
+            self.put(v, at + 28, p.align, 4);
+        } else {
+            self.put(v, at, u64::from(p.p_type), 4);
+            self.put(v, at + 4, u64::from(p.flags), 4);
+            self.put(v, at + 8, p.offset, 8);
+            self.put(v, at + 16, p.vaddr, 8);
+            self.put(v, at + 24, p.paddr, 8);
+            self.put(v, at + 32, p.filesz, 8);
+            self.put(v, at + 40, p.memsz, 8);
+            self.put(v, at + 48, p.align, 8);
+        }
+    }
+
+    /// Writes a section header at `at`, using the E2 offsets written out here (not the crate's).
+    pub fn put_sh(&self, v: &mut [u8], at: usize, h: &Sh) {
+        if self.is32() {
+            self.put(v, at, u64::from(h.name), 4);
+            self.put(v, at + 4, u64::from(h.sh_type), 4);
+            self.put(v, at + 8, h.flags, 4);
+            self.put(v, at + 12, h.addr, 4);
+            self.put(v, at + 16, h.offset, 4);
+            self.put(v, at + 20, h.size, 4);
+            self.put(v, at + 24, u64::from(h.link), 4);
+            self.put(v, at + 28, u64::from(h.info), 4);
+            self.put(v, at + 32, h.addralign, 4);
+            self.put(v, at + 36, h.entsize, 4);
+        } else {
+            self.put(v, at, u64::from(h.name), 4);
+            self.put(v, at + 4, u64::from(h.sh_type), 4);
+            self.put(v, at + 8, h.flags, 8);
+            self.put(v, at + 16, h.addr, 8);
+            self.put(v, at + 24, h.offset, 8);
+            self.put(v, at + 32, h.size, 8);
+            self.put(v, at + 40, u64::from(h.link), 4);
+            self.put(v, at + 44, u64::from(h.info), 4);
+            self.put(v, at + 48, h.addralign, 8);
+            self.put(v, at + 56, h.entsize, 8);
+        }
+    }
+
+    /// An image of at least `total` bytes: the header, then the program header table, then the section header table,
+    /// with `phoff`, `phnum`, `shoff` and `shnum` set to match. Contents go at [`DATA`] and later.
+    pub fn build(&self, phs: &[Ph], shs: &[Sh], total: usize) -> Vec<u8> {
+        let mut s = self.clone();
+        let hl = s.header_len();
+        let (pe, se) = (usize::from(s.phentsize), usize::from(s.shentsize));
+        s.phoff = if phs.is_empty() { 0 } else { hl as u64 };
+        s.phnum = u16::try_from(phs.len()).unwrap();
+        let sh_at = hl + phs.len() * pe;
+        s.shoff = if shs.is_empty() { 0 } else { sh_at as u64 };
+        s.shnum = u16::try_from(shs.len()).unwrap();
+        assert!(
+            sh_at + shs.len() * se <= DATA,
+            "tables overlap the data area"
+        );
+        let mut v = s.image(total.max(DATA));
+        for (i, p) in phs.iter().enumerate() {
+            s.put_ph(&mut v, hl + i * pe, p);
+        }
+        for (i, h) in shs.iter().enumerate() {
+            s.put_sh(&mut v, sh_at + i * se, h);
+        }
+        v
+    }
+}
+
+/// The four class and byte order combinations.
+pub fn all_specs() -> [Spec; 4] {
+    [
+        Spec::elf32(),
+        Spec::elf64(),
+        Spec::elf32().msb(),
+        Spec::elf64().msb(),
+    ]
 }

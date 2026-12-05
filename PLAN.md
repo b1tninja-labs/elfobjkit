@@ -1,6 +1,6 @@
 # elfreader plan
 
-Written 2026-12-04 at the owner's request (M0); M1 built the same day (identification and ELF header). The stack
+Written 2026-12-04 at the owner's request (M0); M1 (identification and ELF header) and M2 (header tables, section and segment bytes) built since. The stack
 layout and layering rule are in `../diskkit/PLAN.md`; the model for this project is `../pekit`, and its Unix-side
 sibling for debug data is `../dwarfkit`.
 

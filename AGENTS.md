@@ -7,10 +7,10 @@ open owner decisions, `docs/sources.md` the specification spine and what is unve
 `../diskkit/PLAN.md`; the model project is `../pekit`. The project is not registered in `PORTFOLIO.md` or `projecthub`;
 the coordinator does that.
 
-State: **M1 is built** (see `ROADMAP.md`, "Mutation record"): `Ident`, `Header` (both classes, both byte orders),
-`Header::program_table`, `Header::section_table` (with the section-count escape) and `Header::section_names_index`, `Limits`,
-`Error` and `Violation`. 15 rows are `[ok]`; the rest are `[open]` with `#[ignore]` stubs under `tests/`. Next is M2 (program
-and section headers, section bytes; `phdr.*`, `shdr.*`).
+State: **M2 is built** (see `ROADMAP.md`, "Mutation record"): `Elf` over a whole file with `program_headers`, `section_headers`,
+`segment_bytes`, `interp`, `section_bytes`, `section_name`, `compression`, `group`, `linked_section` and `violations`, on top of
+M1's `Ident`, `Header` and `Limits`. 31 rows are `[ok]`; the rest are `[open]` with `#[ignore]` stubs under `tests/`. Next is M3
+(string tables, symbols, relocation entries, notes, the dynamic section, the SysV hash and section bytes for `dwarfkit`).
 
 ## Commands
 

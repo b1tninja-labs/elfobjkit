@@ -2,7 +2,7 @@
 
 Read-only, sans-I/O ELF reader: ident, headers, program and section headers, strings, symbols, notes, dynamic; hands out section bytes, never parses DWARF
 
-Status: M1 (identification and ELF header, both classes and byte orders). See `PLAN.md`, `ROADMAP.md` and `docs/sources.md`.
+Status: M2 (headers, tables, section and segment bytes, names, groups, compression headers). See `PLAN.md`, `ROADMAP.md` and `docs/sources.md`.
 
 ## Use
 

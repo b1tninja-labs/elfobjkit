@@ -207,3 +207,25 @@ still only as checked as the gABI's field order allows (`measure.wsl` confirms t
 - Caps (this crate's, owner D4): 1,048,576 sections; 65,535 program headers; 65,536 dynamic entries and 1,048,576 notes are
   declared in `Limits` for M3.
 - Machine names are the subset 0, 3, 8, 20, 21, 40, 62, 183, 243 (E4, X1, X3); everything else is raw.
+
+## Build notes (M2, 2026-12-05)
+
+- E22: program headers are read at the derived offsets (ELF64 puts `p_flags` second) and widened to `u64`; segment file bytes are
+  `p_offset .. p_offset + p_filesz`, checked on access. The loader rules (`p_filesz` above `p_memsz` for `PT_LOAD`, `PT_LOAD`
+  ascending by `p_vaddr`, `PT_INTERP` and `PT_PHDR` at most once and before the first load, `p_align`) are reported violations.
+  Equal `p_vaddr` values count as ascending (the text says "ascending order", which the crate reads as non-decreasing). The
+  congruence rule is applied to `PT_LOAD` only (the text ties it to loadable segments); a bad `p_align` on any type is reported.
+- E9, E10: section bytes are `sh_offset .. sh_offset + sh_size`; `SHT_NOBITS` and `SHT_NULL` sections have none and their offsets
+  are never read (the text calls the NULL entry's other members undefined). Section 0 is returned as an ordinary header; a
+  non-zero type or `sh_info` there is reported (E12). Overlap is reported between sections and against the ELF header and the two
+  header tables; the crate sorts the section ranges (an allocation bounded by the table, which is itself bounded by the buffer and
+  the cap) and reports each later section against the furthest-reaching earlier one.
+- E13: `sh_link` is a section index for `DYNAMIC`, `HASH`, `REL`, `RELA`, `SYMTAB`, `DYNSYM`, `GROUP` and `SYMTAB_SHNDX`; `sh_info`
+  is one for `REL`, `RELA` and any section with `SHF_INFO_LINK`. A value of 0 is "no section"; a value at or above the section
+  count is reported and reads as absent. A 0 in `sh_info` of a relocation section is not a violation.
+- E14: the compression header is 12 bytes in ELF32 and 24 in ELF64 (derived); `ch_size` is returned and never used to size
+  anything. E15: a group section is the flag word followed by section indices; a size that is not a multiple of 4, or under 4,
+  is an error on access.
+- E17: a name lookup stays inside the name table's bytes; index 0 is the empty name even in an empty table; an index at or past the
+  size, or a string with no NUL before the table's end, is an error. The name table's section type is **not** checked at M2.
+- Not read at M2: symbol, relocation, note and dynamic sections (M3), the hash table (M3), `PT_NOTE` and `PT_DYNAMIC` contents.
