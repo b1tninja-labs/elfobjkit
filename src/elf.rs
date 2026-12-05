@@ -315,6 +315,7 @@ impl<'a> Elf<'a> {
         v.extend(self.string_table_violations());
         v.extend(self.symbol_violations());
         v.extend(self.relocation_violations());
+        v.extend(self.dynamic_violations());
         v
     }
 

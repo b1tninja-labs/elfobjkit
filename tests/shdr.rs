@@ -47,7 +47,7 @@ fn m2_only(v: Vec<Violation>) -> Vec<Violation> {
     v.into_iter()
         .filter(|x| {
             let n = format!("{x:?}");
-            !["Symbol", "Relocation", "StringTable", "Shndx"]
+            !["Symbol", "Relocation", "StringTable", "Shndx", "Dynamic"]
                 .iter()
                 .any(|p| n.starts_with(p))
         })
