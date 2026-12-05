@@ -226,4 +226,23 @@ pub enum Violation {
         /// `"ELF header"`, `"program header table"` or `"section header table"`.
         what: &'static str,
     },
+    /// A `SHT_REL` or `SHT_RELA` section whose `sh_entsize` is not the size of its entry structure (E2, E21).
+    RelocationEntrySize {
+        /// The section.
+        section: u64,
+        /// The `sh_entsize` in the file.
+        got: u64,
+        /// The structure size for the class and type.
+        expected: u64,
+    },
+    /// A `SHT_REL` or `SHT_RELA` section whose `sh_size` is not a whole number of entries; the trailing bytes are
+    /// never listed (E2, E21).
+    RelocationSizeNotMultiple {
+        /// The section.
+        section: u64,
+        /// The `sh_size` in the file.
+        size: u64,
+        /// The structure size for the class and type.
+        expected: u64,
+    },
 }
