@@ -6,10 +6,11 @@ mod common;
 
 use common::{DATA, Ph, Sh, Spec, all_specs};
 use elfreader::limits::{MAX_DYNAMIC_ENTRIES, MAX_NOTES, MAX_PROGRAM_HEADERS, MAX_SECTIONS};
-use elfreader::phdr::{PT_INTERP, PT_LOAD, PT_NOTE};
+use elfreader::phdr::{PT_DYNAMIC, PT_INTERP, PT_LOAD, PT_NOTE};
 use elfreader::shdr::{
     SHF_COMPRESSED, SHT_GROUP, SHT_NOBITS, SHT_PROGBITS, SHT_REL, SHT_STRTAB, SHT_SYMTAB,
 };
+use elfreader::shdr::{SHT_DYNAMIC, SHT_DYNSYM, SHT_HASH, SHT_NOTE, SHT_RELA};
 use elfreader::{Elf, Error, Header, Limits};
 
 #[test]
@@ -250,6 +251,7 @@ fn exercise(bytes: &[u8]) {
         }
         let _ = shs.get(u64::MAX);
     }
+    exercise_m3(&elf);
 }
 
 /// A valid image that uses every structure the readers know: three segments and a dozen sections.
@@ -337,8 +339,8 @@ fn rich(spec: &Spec) -> Vec<u8> {
         },
     ];
     let mut img = spec.build(&phs, &shs, DATA + 256);
-    img[DATA..DATA + 8].copy_from_slice(b"/lib/ld ");
-    img[DATA + 32..DATA + 48].copy_from_slice(b" .a .b .c .d    ");
+    img[DATA..DATA + 8].copy_from_slice(b"/lib/ld\0");
+    img[DATA + 32..DATA + 48].copy_from_slice(b"\0.a\0.b\0.c\0.d\0\0\0\0");
     for (i, b) in img[DATA + 48..DATA + 60].iter_mut().enumerate() {
         *b = u8::try_from(i).unwrap();
     }
@@ -375,13 +377,327 @@ fn truncation_and_bitflip_sweep_never_panics() {
 }
 
 #[test]
-#[ignore = "hostile.loops: not built (ROADMAP.md)"]
-fn degenerate_notes_dynamic_and_hash_terminate() {
-    unimplemented!("hostile.loops");
-}
-
-#[test]
 #[ignore = "hostile.alloc: not built (ROADMAP.md)"]
 fn crafted_counts_and_lengths_error_without_allocating() {
     unimplemented!("hostile.alloc");
+}
+
+/// Runs the M3 readers over every section and segment of `elf`; none may panic, and every walk is bounded.
+fn exercise_m3(elf: &Elf<'_>) {
+    const BOUND: usize = 100_000;
+    if let Ok(shs) = elf.section_headers() {
+        for sh in shs.iter() {
+            if let Ok(Some(n)) = elf.section_notes(&sh) {
+                let _ = n.take(BOUND).count();
+            }
+            if let Ok(Some(r)) = elf.relocations(&sh) {
+                let _ = r.iter().take(BOUND).count();
+                let _ = r.get(usize::MAX);
+            }
+            if let Ok(Some(h)) = elf.sysv_hash(&sh) {
+                let _ = h.lookup(b"main", |_| false);
+                let _ = h.lookup(b"", |_| true);
+            }
+            let _ = elf.string_table(&sh).map(|t| t.get(u64::MAX));
+            let _ = elf.symbol_table(0);
+            let _ = elf.section_by_name(b".dynamic");
+        }
+    }
+    if let Ok(phs) = elf.program_headers() {
+        for ph in phs.iter() {
+            if let Ok(Some(n)) = elf.segment_notes(&ph) {
+                let _ = n.take(BOUND).count();
+            }
+            let _ = elf.dynamic_from_segment(&ph);
+        }
+    }
+    for t in [elf.symtab(), elf.dynsym()] {
+        if let Ok(Some(t)) = t {
+            for (i, sym) in (0u64..).zip(t.iter().take(BOUND)) {
+                let _ = t.name(&sym);
+                let _ = t.section_of(i, &sym);
+            }
+            let _ = t.violations();
+        }
+    }
+    if let Ok(Some(d)) = elf.dynamic() {
+        for e in d.iter().take(BOUND) {
+            let _ = e.tag;
+        }
+        let _ = (d.flags(), d.init(), d.fini(), d.rela(), d.rel(), d.jmprel());
+        let _ = (d.init_array(), d.fini_array(), d.preinit_array());
+        let _ = elf.dynamic_strtab(&d);
+        let _ = elf.needed(&d).take(BOUND).count();
+        let _ = (elf.soname(&d), elf.rpath(&d), elf.runpath(&d));
+        let _ = elf.sysv_hash_from_dynamic(&d);
+    }
+    let _ = elf.dynamic_violations();
+    let _ = elf.symbol_violations();
+    let _ = elf.relocation_violations();
+    let _ = elf.string_table_violations();
+}
+
+/// A valid image with a dynamic section and segment, hash table, dynamic symbols, relocations and a note, all inside
+/// one `PT_LOAD` whose virtual addresses equal the file offsets.
+#[allow(clippy::too_many_lines)]
+fn rich_m3(spec: &Spec) -> Vec<u8> {
+    let mut spec = spec.clone();
+    spec.shstrndx = 1;
+    let d = DATA as u64;
+    let total = DATA + 0x180;
+    let (sym, rel, ent): (u64, u64, usize) = if spec.is32() {
+        (16, 12, 8)
+    } else {
+        (24, 24, 16)
+    };
+    let phs = [
+        Ph {
+            p_type: PT_LOAD,
+            offset: 0,
+            vaddr: 0,
+            filesz: total as u64,
+            memsz: total as u64,
+            align: 1,
+            flags: 5,
+            ..Ph::default()
+        },
+        Ph {
+            p_type: PT_DYNAMIC,
+            offset: d + 0xa0,
+            vaddr: d + 0xa0,
+            filesz: 6 * ent as u64,
+            memsz: 6 * ent as u64,
+            align: 1,
+            ..Ph::default()
+        },
+        Ph {
+            p_type: PT_NOTE,
+            offset: d + 0x100,
+            filesz: 24,
+            memsz: 24,
+            ..Ph::default()
+        },
+    ];
+    let shs = [
+        Sh::default(),
+        Sh {
+            sh_type: SHT_STRTAB,
+            offset: d,
+            size: 16,
+            ..Sh::default()
+        },
+        Sh {
+            sh_type: SHT_DYNSYM,
+            name: 1,
+            offset: d + 0x40,
+            size: 2 * sym,
+            link: 3,
+            info: 1,
+            entsize: sym,
+            ..Sh::default()
+        },
+        Sh {
+            sh_type: SHT_STRTAB,
+            name: 2,
+            offset: d + 0x20,
+            size: 16,
+            ..Sh::default()
+        },
+        Sh {
+            sh_type: SHT_DYNAMIC,
+            name: 3,
+            offset: d + 0xa0,
+            size: 6 * ent as u64,
+            link: 3,
+            entsize: ent as u64,
+            ..Sh::default()
+        },
+        Sh {
+            sh_type: SHT_HASH,
+            name: 4,
+            offset: d + 0x80,
+            size: 20,
+            link: 2,
+            ..Sh::default()
+        },
+        Sh {
+            sh_type: SHT_NOTE,
+            name: 5,
+            offset: d + 0x100,
+            size: 24,
+            ..Sh::default()
+        },
+        Sh {
+            sh_type: SHT_RELA,
+            name: 6,
+            offset: d + 0x120,
+            size: 2 * rel,
+            link: 2,
+            info: 4,
+            entsize: rel,
+            ..Sh::default()
+        },
+    ];
+    let mut img = spec.build(&phs, &shs, total);
+    img[DATA..DATA + 16].copy_from_slice(b"\0.a\0.b\0.c\0.d\0.e\0");
+    img[DATA + 0x20..DATA + 0x30].copy_from_slice(b"\0libx.so\0y.so\0\0\0");
+    // Hash: nbucket 1, nchain 2, bucket[0] 1, chain[0] 0, chain[1] 1 (a self-loop).
+    for (i, w) in [1u64, 2, 1, 0, 1].iter().enumerate() {
+        spec.put(&mut img, DATA + 0x80 + 4 * i, *w, 4);
+    }
+    // Dynamic: NEEDED 1, SONAME 6, STRTAB, STRSZ, HASH, NULL.
+    let tags: [(u64, u64); 6] = [
+        (1, 1),
+        (14, 6),
+        (5, d + 0x20),
+        (10, 16),
+        (4, d + 0x80),
+        (0, 0),
+    ];
+    for (i, (t, v)) in tags.iter().enumerate() {
+        let at = DATA + 0xa0 + i * ent;
+        spec.put(&mut img, at, *t, ent / 2);
+        spec.put(&mut img, at + ent / 2, *v, ent / 2);
+    }
+    // One note: namesz 4, descsz 4, type 1, "GNU\0", 4 bytes.
+    for (i, w) in [4u64, 4, 1].iter().enumerate() {
+        spec.put(&mut img, DATA + 0x100 + 4 * i, *w, 4);
+    }
+    img[DATA + 0x10c..DATA + 0x110].copy_from_slice(b"GNU\0");
+    img
+}
+
+#[test]
+fn m3_readers_survive_truncation_and_bit_flips() {
+    for spec in all_specs() {
+        let img = rich_m3(&spec);
+        let elf = Elf::parse(&img).unwrap();
+        // The untouched image really reaches every M3 reader.
+        assert!(elf.dynamic().unwrap().is_some());
+        assert_eq!(elf.dynsym().unwrap().unwrap().len(), 2);
+        assert_eq!(elf.needed(&elf.dynamic().unwrap().unwrap()).count(), 1);
+        exercise(&img);
+        for n in 0..=img.len() {
+            exercise(&img[..n]);
+        }
+        let mut work = img.clone();
+        for i in 0..img.len() {
+            let keep = work[i];
+            for v in [0x00u8, 0x01, 0x80, 0xff] {
+                work[i] = v;
+                exercise(&work);
+            }
+            work[i] = keep;
+        }
+    }
+}
+
+#[test]
+fn degenerate_notes_dynamic_and_hash_terminate() {
+    for spec in all_specs() {
+        // Notes: a section of zero-size notes (12 bytes each) ends at the section end, one note per 12 bytes at most; a
+        // section of maximal sizes errors once and stops.
+        let n = 4096usize;
+        let note = Sh {
+            sh_type: SHT_NOTE,
+            offset: DATA as u64,
+            size: n as u64,
+            ..Sh::default()
+        };
+        let mut img = spec.build(&[], &[Sh::default(), note], DATA + n);
+        let elf = Elf::parse(&img).unwrap();
+        let sh = elf.section_headers().unwrap().get(1).unwrap();
+        let walked = elf
+            .section_notes(&sh)
+            .unwrap()
+            .unwrap()
+            .take(100_000)
+            .count();
+        // 341 whole notes, then the 4 bytes left over give one error item.
+        assert!(walked <= n / 12 + 1, "{walked} notes in {n} bytes");
+        // The cap, lowered, is an error and the walk ends.
+        let low = Limits {
+            max_notes: 3,
+            ..Limits::default()
+        };
+        let elf3 = Elf::parse_with(&img, &low).unwrap();
+        let sh3 = elf3.section_headers().unwrap().get(1).unwrap();
+        let items: Vec<_> = elf3
+            .section_notes(&sh3)
+            .unwrap()
+            .unwrap()
+            .take(100)
+            .collect();
+        assert!(
+            items.len() <= 4 && matches!(items.last(), Some(Err(Error::TooMany { .. }))),
+            "{items:?}"
+        );
+        // Maximal name and descriptor sizes.
+        for b in &mut img[DATA..DATA + 12] {
+            *b = 0xff;
+        }
+        let elf = Elf::parse(&img).unwrap();
+        let sh = elf.section_headers().unwrap().get(1).unwrap();
+        let v: Vec<_> = elf.section_notes(&sh).unwrap().unwrap().take(100).collect();
+        assert_eq!(v.len(), 1);
+        assert!(v[0].is_err());
+
+        // Dynamic: entries with a non-NULL tag to the end of the bytes end at the end; the lowered cap is an error.
+        let ent = if spec.is32() { 8usize } else { 16 };
+        let dynsec = Sh {
+            sh_type: SHT_DYNAMIC,
+            offset: DATA as u64,
+            size: (100 * ent) as u64,
+            ..Sh::default()
+        };
+        let mut img = spec.build(&[], &[Sh::default(), dynsec], DATA + 100 * ent);
+        for i in 0..100 {
+            spec.put(&mut img, DATA + i * ent, 1, ent / 2);
+        }
+        let elf = Elf::parse(&img).unwrap();
+        let d = elf.dynamic().unwrap().unwrap();
+        assert_eq!(d.iter().take(1000).count(), 100);
+        let low = Limits {
+            max_dynamic_entries: 10,
+            ..Limits::default()
+        };
+        let elf = Elf::parse_with(&img, &low).unwrap();
+        assert!(matches!(elf.dynamic(), Err(Error::TooMany { .. })));
+
+        // Hash: a chain that points at itself is walked at most nchain times; nbucket 0 never divides; claimed counts
+        // beyond the section are refused.
+        let hash = Sh {
+            sh_type: SHT_HASH,
+            offset: DATA as u64,
+            size: 20,
+            ..Sh::default()
+        };
+        let mut img = spec.build(&[], &[Sh::default(), hash], DATA + 64);
+        for (i, w) in [1u64, 2, 1, 0, 1].iter().enumerate() {
+            spec.put(&mut img, DATA + 4 * i, *w, 4);
+        }
+        let elf = Elf::parse(&img).unwrap();
+        let sh = elf.section_headers().unwrap().get(1).unwrap();
+        let h = elf.sysv_hash(&sh).unwrap().unwrap();
+        let mut calls = 0u32;
+        assert_eq!(
+            h.lookup(b"name", |_| {
+                calls += 1;
+                false
+            }),
+            None
+        );
+        assert!(calls <= 2, "{calls} probes for nchain 2");
+        spec.put(&mut img, DATA, 0, 4); // nbucket 0
+        let elf = Elf::parse(&img).unwrap();
+        let sh = elf.section_headers().unwrap().get(1).unwrap();
+        if let Ok(Some(h)) = elf.sysv_hash(&sh) {
+            assert_eq!(h.lookup(b"name", |_| true), None);
+        }
+        spec.put(&mut img, DATA, 1, 4);
+        spec.put(&mut img, DATA + 4, 0xffff_ffff, 4); // nchain far beyond the section
+        let elf = Elf::parse(&img).unwrap();
+        let sh = elf.section_headers().unwrap().get(1).unwrap();
+        assert!(elf.sysv_hash(&sh).is_err());
+    }
 }

@@ -24,7 +24,7 @@ every derived structure size and offset (E2), the note padding unit (A3), the ab
 | M0 | The gABI and the psABI parts found and read; `docs/sources.md`, this matrix and the stubs written; no parser code | (this file) |
 | M1 (done 2026-12-04) | Identification and the ELF header for both classes and byte orders, with hostile-input bounds | `ident.*`, `ehdr.*`, `hostile.noio`, `hostile.counts`, `hostile.overflow` |
 | M2 (done 2026-12-05) | Program headers and section headers, section bytes, names, groups, compressed-section headers | `phdr.*`, `shdr.*`, `hostile.divzero`, `hostile.truncate` |
-| M3 | String tables, symbols, relocation entries, notes, the dynamic section, the SysV hash, section bytes for `dwarfkit` | `str.*`, `sym.*`, `rel.*`, `note.*`, `dyn.*`, `hash.*`, `debug.*`, `hostile.loops`, `hostile.alloc` |
+| M3 (done 2026-12-05) | String tables, symbols, relocation entries, notes, the dynamic section, the SysV hash, section bytes for `dwarfkit` | `str.*`, `sym.*`, `rel.*`, `note.*`, `dyn.*`, `hash.*`, `debug.*`, `hostile.loops`, `hostile.alloc` |
 | M4 | Measurement against real ELF files (Arch Linux under WSL), refusals reviewed, mutation record | `measure.*` |
 
 M0 is done: the gABI was read in full and the psABI parts it needed in part. What it did not settle is in
@@ -84,7 +84,7 @@ M0 is done: the gABI was read in full and the psABI parts it needed in part. Wha
 | [ok] | `hostile.counts`: every count and size taken from the ELF header and section header 0 (`e_phnum`, `e_shnum` and the escaped count; the counts of each later structure are covered by that structure's own rows) is checked against the buffer and a named cap before it sizes an allocation or a loop; the caps are in a `Limits` value with documented defaults (`docs/sources.md`, "Hostile-input caps") (M1) | docs/sources.md | `hostile::counts_beyond_the_buffer_are_refused`; `hostile::caps_are_named_and_lowerable` |
 | [ok] | `hostile.overflow`: every offset plus length is computed in u64 with checked arithmetic and compared with the buffer length; `0xffffffff`, `0xffffffffffffffff` and values that wrap give an error on each table the M1 code locates (later structures add their own cases to `hostile::*`), never a panic or a wrapped small range (M1) | docs/sources.md | `hostile::offsets_that_wrap_are_refused`; `hostile::max_values_in_every_offset_field` |
 | [ok] | `hostile.divzero`: no field is a divisor unchecked: `p_align` at M2 (it is tested at 0, 1, 2, 3, 2^31, 2^63 and 2^64 - 1 and the code uses no division or remainder), and `sh_entsize` and `nbucket` join with the symbol and hash rows (M2) | docs/sources.md | `hostile::zero_divisors_never_panic` |
-| [open] | `hostile.loops`: every walk (notes, dynamic entries, hash chains, group members, string scans) ends within the input and within its cap on any bytes, including one that makes no progress (M3) | docs/sources.md | `hostile::degenerate_notes_dynamic_and_hash_terminate` |
+| [ok] | `hostile.loops`: every walk (notes, dynamic entries, hash chains, group members, string scans) ends within the input and within its cap on any bytes, including one that makes no progress (M3) | docs/sources.md | `hostile::degenerate_notes_dynamic_and_hash_terminate` |
 | [ok] | `hostile.truncate`: truncating a valid hand-built file at every structure boundary and flipping each byte of the ident, the headers and the first entries never panics, through every public reader (headers, sections, symbols, notes, dynamic) (M2) | docs/sources.md | `hostile::truncation_and_bitflip_sweep_never_panics` |
 | [open] | `hostile.alloc`: no field sizes an allocation before it is checked against the buffer and a cap; crafted counts fail with an error, not an abort. A counting allocator needs `unsafe` and cannot live in this crate: the proof is a separate non-published probe crate, as in `vhdkit-allocprobe` (owner decision D7) (M3) | docs/sources.md | `hostile::crafted_counts_and_lengths_error_without_allocating` |
 | [open] | `measure.wsl`: gated on `ELFREADER_REAL_DIR`, every ELF file under a directory (the Arch WSL distribution's `/usr/bin` and `/usr/lib` reached through `\\wsl$`, or a copy outside the repository) parses with its headers, sections, symbols and dynamic table read, and `e_ehsize`, `e_phentsize` and `e_shentsize` equal the derived structure sizes; nothing is copied into the repository, and the run is skipped loudly when the variable is unset (M4) | docs/sources.md "Real files" | `real::every_elf_file_in_the_directory_reads`; `real::entry_sizes_match_the_derived_structure_sizes` |
@@ -257,6 +257,15 @@ Survivors found on the first run and fixed by new tests: `addr > p_vaddr` (segme
 (offsets above 32 bits), `chain(i)` bound `>` (words after the table), `dynamic_from_section`/`_segment` type guards, DT_LOOS/DT_HIOS
 constants. Two patterns were not found at first (a method call split across lines by rustfmt) and were redone.
 Tool lesson: a pattern with `\n` indentation in a line-split call needs the token form; the script matches token-by-token.
+
+Coordinator's M3 rows (`hostile.loops`, and the M3 additions to `hostile.truncate`: `m3_readers_survive_truncation_and_bit_flips` runs
+every M3 reader over a valid image with a dynamic section, hash, dynamic symbols, relocations and a note, truncated at every length and
+with every byte set to four values, in all four class and byte-order combinations). Seven mutations, all failed:
+
+| Row | Mutation | Failed tests |
+|---|---|---|
+| `hostile.loops` | note cap check removed; note cap loosened by 1000; dynamic cap check removed; hash chain bound widened by 1000; `nbucket` used as a divisor without a check | `degenerate_notes_dynamic_and_hash_terminate` (and the sweep for the divisor) |
+| `hostile.truncate` | note slice and `Rd::arr` made to index instead of `get` | `truncation_and_bitflip_sweep_never_panics`, `m3_readers_survive_truncation_and_bit_flips`, `degenerate_notes_dynamic_and_hash_terminate` |
 
 ## Hostile-input caps
 
