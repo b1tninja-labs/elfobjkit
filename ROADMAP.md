@@ -1,6 +1,6 @@
-# elfreader roadmap: the obligation matrix and the open owner decisions
+# elfobjkit roadmap: the obligation matrix and the open owner decisions
 
-Written 2026-12-04 (M0). `elfreader` is a Rust library crate: a read-only, sans-I/O reader for ELF object files
+Written 2026-12-04 (M0). `elfobjkit` is a Rust library crate: a read-only, sans-I/O reader for ELF object files
 (executables, shared objects, relocatable objects; both classes, both byte orders). `PLAN.md` holds the scope and the
 ladder. Rows are `Status | Obligation | Anchor | Test`, the grammar `projecthub sync` reads for Rust projects; the row id
 leads the Obligation cell and the milestone closes it.
@@ -87,7 +87,7 @@ M0 is done: the gABI was read in full and the psABI parts it needed in part. Wha
 | [ok] | `hostile.loops`: every walk (notes, dynamic entries, hash chains, group members, string scans) ends within the input and within its cap on any bytes, including one that makes no progress (M3) | docs/sources.md | `hostile::degenerate_notes_dynamic_and_hash_terminate` |
 | [ok] | `hostile.truncate`: truncating a valid hand-built file at every structure boundary and flipping each byte of the ident, the headers and the first entries never panics, through every public reader (headers, sections, symbols, notes, dynamic) (M2) | docs/sources.md | `hostile::truncation_and_bitflip_sweep_never_panics` |
 | [open] | `hostile.alloc`: no field sizes an allocation before it is checked against the buffer and a cap; crafted counts fail with an error, not an abort. A counting allocator needs `unsafe` and cannot live in this crate: the proof is a separate non-published probe crate, as in `vhdkit-allocprobe` (owner decision D7) (M3) | docs/sources.md | `hostile::crafted_counts_and_lengths_error_without_allocating` |
-| [ok] | `measure.wsl`: gated on `ELFREADER_REAL_DIR`, every ELF file under a directory (the Arch WSL distribution's `/usr/bin` and `/usr/lib` reached through `\\wsl$`, or a copy outside the repository) parses with its headers, sections, symbols and dynamic table read, and `e_ehsize`, `e_phentsize` and `e_shentsize` equal the derived structure sizes; nothing is copied into the repository, and the run is skipped loudly when the variable is unset (M4) | docs/sources.md "Real files" | `real::every_elf_file_in_the_directory_reads`; `real::entry_sizes_match_the_derived_structure_sizes` |
+| [ok] | `measure.wsl`: gated on `ELFOBJKIT_REAL_DIR`, every ELF file under a directory (the Arch WSL distribution's `/usr/bin` and `/usr/lib` reached through `\\wsl$`, or a copy outside the repository) parses with its headers, sections, symbols and dynamic table read, and `e_ehsize`, `e_phentsize` and `e_shentsize` equal the derived structure sizes; nothing is copied into the repository, and the run is skipped loudly when the variable is unset (M4) | docs/sources.md "Real files" | `real::every_elf_file_in_the_directory_reads`; `real::entry_sizes_match_the_derived_structure_sizes` |
 | [ok] | `measure.notes`: the note padding unit (`note.padding`) is settled by reading the notes of the real files with both readings and keeping the one that consumes every section exactly: **4 bytes, in ELF64 as well; the gABI's 8 is not what real files do** (14,803 of 14,866 ELF64 note sources on `/usr/lib` and all 8,745 on `/usr/bin` are 4-only; none is 8-only) (M4) | E23 | `real::note_padding_reading_consumes_real_sections_exactly` |
 | [ok] | `measure.refusals`: a hard refusal that no real file needs is a bug (the `pekit` lesson): every file refused in the real run is listed with its reason and either justified in `docs/sources.md` or turned into a reported violation (M4) | docs/sources.md | `real::refusals_in_the_real_run_are_justified` |
 | [ok] | `measure.mutation`: a row becomes `[ok]` only when its test was seen to fail with the behaviour broken once and passed again after the revert; the mutation record for each closed row is kept in `ROADMAP.md`'s notes (M4) | AGENTS.md invariant 5 | `real::mutation_record_exists_for_every_closed_row` |
@@ -293,7 +293,7 @@ field unchecked; tables are read lazily, one entry at a time, from the borrowed 
 
 1. **Measure against real files (M4, `measure.wsl`).** The Arch Linux WSL 2 distribution on this machine holds about
    2,136 files in `/usr/bin` and 2,834 `*.so*` entries in `/usr/lib` (x86-64, class 2, little-endian; `docs/sources.md`,
-   "Real files"). A gated test, `ELFREADER_REAL_DIR=\\wsl$\archlinux\usr\bin` (or a copy outside the repository), reads
+   "Real files"). A gated test, `ELFOBJKIT_REAL_DIR=\\wsl$\archlinux\usr\bin` (or a copy outside the repository), reads
    every ELF file read-only and compares `e_ehsize`, `e_phentsize` and `e_shentsize` with the derived sizes (E2), settles
    the note padding (A3), and lists every refusal. Git for Windows and Docker directories hold no ELF files. Nothing is
    copied into the repository. Missing coverage to arrange: big-endian files, ELF32 files and relocatable objects
@@ -310,11 +310,12 @@ field unchecked; tables are read lazily, one entry at a time, from the borrowed 
 ## Owner decisions
 
 - **D1, the name.** `elfkit` is taken on crates.io (0.0.7). `elfwire` was free but the `-wire` suffix is for non-Rust
-  libraries. `objkit` and then `elfobjkit` were considered; the owner's **final choice is `elfreader`: free on crates.io,
-  PyPI, npm and in `D:\code` on 2026-12-04, no one-keystroke neighbour in the PyPI snapshot.** `objkit` (free on crates.io
-  and PyPI, taken on npm) is reserved for a later facade over `pekit`, `elfreader`, `dwarfkit` (and a Mach-O crate), see
-  `PLAN.md`; it is not built. Trademarks not checked; `publish = false` stays. `dwarfkit`'s documents still call the ELF
-  sibling `elfkit`; the coordinator updates them.
+  libraries. `objkit`, `elfobjkit` and `elfreader` were considered; `elfreader` was the owner's first final choice and was dropped on
+  2026-12-05 because "reader" implies read-only. **The owner chose `elfobjkit`: free on crates.io, PyPI, npm and in `D:\code` on
+  2026-12-05, no one-keystroke neighbour in the PyPI snapshot**, and the object-file formats are closely related. `objkit` (free on
+  crates.io and PyPI, taken on npm) is reserved for a later facade over `pekit`, `elfobjkit`, `dwarfkit` (and a Mach-O crate), see
+  `PLAN.md`; it is not built. Trademarks not checked; `publish = false` stays. `dwarfkit`'s documents still call the ELF sibling
+  `elfkit` and `kmodkit`'s call it `elfreader`; the coordinator updates them.
 - **D2, input type.** Recommendation: a `ByteSource`-style trait with positioned exact reads, as `pekit` D4 and `vhdkit` do,
   with a byte-slice implementation, so an ELF inside a VHDX, a WIM or an archive is read without copying; settled with
   `diskkit`'s decision before M1 code. The alternative is `&[u8]` only, which is simpler for tables and strings handed out
@@ -327,7 +328,8 @@ field unchecked; tables are read lazily, one entry at a time, from the borrowed 
 - **D4, caps.** Recommendation: the named constants of "Hostile-input caps" with a builder to lower them; the owner picks
   the defaults.
 - **D5, other object formats.** Out: Mach-O, COFF objects, `ar` archives (gABI chapter 7 is not in the corpus). The crate is
-  ELF only; a common view over several formats is the reserved `objkit` facade (`PLAN.md`), not a milestone here. PE stays
+  ELF only today; the name leaves room for related object formats and for writing or modifying a file, each only by an explicit owner
+  decision recorded here. A common view over several formats is the reserved `objkit` facade (`PLAN.md`), not a milestone here. PE stays
   `pekit`; DWARF stays `dwarfkit`.
 - **D6, licence text.** The gABI is "All rights reserved" (SCO/Xinuos). The crate states facts and layouts in its own
   words and copies no text. Whether that is enough is for the owner.

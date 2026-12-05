@@ -6,8 +6,8 @@
 mod common;
 
 use common::{DATA, Sh, Spec, all_specs};
-use elfreader::shdr::{SHF_ALLOC, SHF_COMPRESSED, SHF_TLS, SHT_NOBITS, SHT_PROGBITS, SHT_STRTAB};
-use elfreader::{Data, Elf, Error};
+use elfobjkit::shdr::{SHF_ALLOC, SHF_COMPRESSED, SHF_TLS, SHT_NOBITS, SHT_PROGBITS, SHT_STRTAB};
+use elfobjkit::{Data, Elf, Error};
 use std::fs;
 use std::path::Path;
 

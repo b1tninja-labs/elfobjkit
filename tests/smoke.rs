@@ -2,5 +2,5 @@
 
 #[test]
 fn public_api_names_the_crate() {
-    assert_eq!(elfreader::name(), "elfreader");
+    assert_eq!(elfobjkit::name(), "elfobjkit");
 }

@@ -5,11 +5,11 @@
 mod common;
 
 use common::{DATA, Sh, Spec, all_specs};
-use elfreader::shdr::{
+use elfobjkit::shdr::{
     SHT_DYNSYM, SHT_NOBITS, SHT_PROGBITS, SHT_STRTAB, SHT_SYMTAB, SHT_SYMTAB_SHNDX,
 };
-use elfreader::symbol::{ShndxKind, Symbol, SymbolClass};
-use elfreader::{Elf, Error, Violation};
+use elfobjkit::symbol::{ShndxKind, Symbol, SymbolClass};
+use elfobjkit::{Elf, Error, Violation};
 
 /// A symbol with every field, widened to the largest class.
 #[derive(Clone, Copy, Default, PartialEq, Debug)]

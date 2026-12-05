@@ -6,9 +6,9 @@
 mod common;
 
 use common::{DATA, Sh, Spec, all_specs};
-use elfreader::reloc::Relocation;
-use elfreader::shdr::{SHT_NOBITS, SHT_PROGBITS, SHT_REL, SHT_RELA, SHT_SYMTAB};
-use elfreader::{Elf, Error, Violation};
+use elfobjkit::reloc::Relocation;
+use elfobjkit::shdr::{SHT_NOBITS, SHT_PROGBITS, SHT_REL, SHT_RELA, SHT_SYMTAB};
+use elfobjkit::{Elf, Error, Violation};
 use std::fs;
 use std::path::Path;
 
@@ -74,7 +74,7 @@ fn with_reloc_section(spec: &Spec, rela: bool, entries: &[Raw], link: u32, info:
     img
 }
 
-fn reloc_section(img: &[u8]) -> (Elf<'_>, elfreader::SectionHeader) {
+fn reloc_section(img: &[u8]) -> (Elf<'_>, elfobjkit::SectionHeader) {
     let elf = Elf::parse(img).unwrap();
     let sh = elf.section_headers().unwrap().get(3).unwrap();
     (elf, sh)

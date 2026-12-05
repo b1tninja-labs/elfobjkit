@@ -5,10 +5,10 @@
 mod common;
 
 use common::{DATA, Ph, Spec, all_specs};
-use elfreader::phdr::{
+use elfobjkit::phdr::{
     PT_DYNAMIC, PT_INTERP, PT_LOAD, PT_NOTE, PT_NULL, PT_PHDR, PT_SHLIB, PT_TLS,
 };
-use elfreader::{Elf, Error, ProgramHeader, SegmentTypeClass, Violation};
+use elfobjkit::{Elf, Error, ProgramHeader, SegmentTypeClass, Violation};
 
 fn load(vaddr: u64, offset: u64) -> Ph {
     Ph {

@@ -1,6 +1,6 @@
 # Instructions for coding agents
 
-`elfreader` is a Rust crate (edition 2024, MSRV 1.85): a planned read-only, sans-I/O reader for ELF object files
+`elfobjkit` is a Rust crate (edition 2024, MSRV 1.85): a planned read-only, sans-I/O reader for ELF object files
 (ELF only; both classes, both byte orders). `PLAN.md` is the scope and ladder, `ROADMAP.md` the obligation matrix and the
 open owner decisions, `docs/sources.md` the specification spine and what is unverified. This file takes precedence over
 `D:\code\AGENTS.md` for work in this project. Read `docs/layout.md` before adding modules. The stack layout is in
@@ -10,7 +10,7 @@ the coordinator does that.
 State: **M3 is built** (see `ROADMAP.md`, "Mutation record"): on top of M1 and M2, string tables (`strtab`), symbol tables
 (`symbol`), relocation entries (`reloc`), note walks (`note`), the dynamic section and `SysV` hash (`dynamic`), and sections by name
 for `dwarfkit` (`debug`). 52 rows are `[ok]`. Open: `hostile.alloc` (needs the separate counting-allocator probe crate, owner D7) and
-the M4 `measure.*` rows (real files; the gated test is `tests/real.rs`, env `ELFREADER_REAL_DIR`). M4 is done: the derived structure sizes of `docs/sources.md` E2 were confirmed on 5,611 real ELF files
+the M4 `measure.*` rows (real files; the gated test is `tests/real.rs`, env `ELFOBJKIT_REAL_DIR`). M4 is done: the derived structure sizes of `docs/sources.md` E2 were confirmed on 5,611 real ELF files
 (`docs/sources.md`, "Real files"), and the note padding is 4 bytes in both classes.
 
 ## Commands
@@ -58,8 +58,8 @@ Run these from this directory; all four must pass before a change is done.
 - Do not raise `rust-version` without updating `clippy.toml`, `docs/msrv.md` and CI together.
 - Do not add a dependency without saying why in the commit message.
 - Write scratch output outside the repository; `git add -A` will commit it. Real ELF files used by gated tests
-  (`ELFREADER_REAL_DIR`) are never copied into the repository.
-- Check `git rev-parse --show-toplevel` before committing: it must be `D:/code/elfreader`.
+  (`ELFOBJKIT_REAL_DIR`) are never copied into the repository.
+- Check `git rev-parse --show-toplevel` before committing: it must be `D:/code/elfobjkit`.
 - Do not delete a markdown heading; the pre-commit hook refuses it.
 - A test that cannot fail is not a test: break the code once, watch it fail, revert.
 - Commit messages carry no AI attribution trailer.

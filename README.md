@@ -1,4 +1,4 @@
-# elfreader
+# elfobjkit
 
 Read-only, sans-I/O ELF reader: ident, headers, program and section headers, strings, symbols, notes, dynamic; hands out section bytes, never parses DWARF
 
@@ -6,7 +6,7 @@ Status: M3 (strings, symbols, relocations, notes, dynamic and hash, section byte
 
 ## Use
 
-    cargo add elfreader    # after the first publish; the name is not yet reserved
+    cargo add elfobjkit    # after the first publish; the name is not yet reserved
     cargo run
 
 ## Develop

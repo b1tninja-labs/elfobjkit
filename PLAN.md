@@ -1,4 +1,4 @@
-# elfreader plan
+# elfobjkit plan
 
 Written 2026-12-04 at the owner's request (M0); M1 (identification and ELF header) and M2 (header tables, section and segment bytes) built since. The stack
 layout and layering rule are in `../diskkit/PLAN.md`; the model for this project is `../pekit`, and its Unix-side
@@ -17,24 +17,26 @@ disassembles, and never writes a file. **PE stays `pekit`.** Every layout is rea
 supplements before it is written (`docs/sources.md`; the documents are in `D:
 eference\elf`).
 
-Out, by decision: other object formats (Mach-O, COFF object files and import libraries, `ar` archives; gABI chapter 7 is
-not in the corpus), decompression (`ROADMAP.md` D3), the GNU and Linux extensions until the owner supplies the document
+Out for now, each by owner decision only (D5): other object formats (Mach-O, COFF object files and import libraries, `ar` archives;
+gABI chapter 7 is not in the corpus), **writing or modifying a file** (the crate is read-only today; the name leaves room for it), decompression (`ROADMAP.md` D3), the GNU and Linux extensions until the owner supplies the document
 (D8), relocation type names and application (processor-specific), core file note interpretation.
 
 ## A later facade, `objkit` (reserved, not built)
 
-`objkit` is reserved for a later thin facade crate that would depend on `pekit`, `elfreader`, `dwarfkit` (and a Mach-O crate
+`objkit` is reserved for a later thin facade crate that would depend on `pekit`, `elfobjkit`, `dwarfkit` (and a Mach-O crate
 if one is ever built) behind features and expose one common view: architecture, entry point, sections, symbols, build-id
-and debug-section bytes. **Do not build it here.** It is a separate project and a separate owner decision; `elfreader` must
+and debug-section bytes. **Do not build it here.** It is a separate project and a separate owner decision; `elfobjkit` must
 not grow a PE, Mach-O or DWARF dependency to make it easier. The name check for `objkit` (2026-12-04): free on crates.io
 and PyPI, taken on npm, one keystroke from the live PyPI names `obkit`, `obskit` and `ojkit`.
 
-## Name (checked 2026-12-04)
+## Name (checked 2026-12-05)
 
 `elfkit` is **taken** on crates.io (0.0.7) and was not used. `elfwire` was free but the owner reserves `-wire` for non-Rust
-libraries. **`elfreader` is free on crates.io, PyPI and npm and in `D:\code`**, with no one-keystroke neighbour in the PyPI
-snapshot (`projecthub shells names --index`; the owner's final choice). Trademarks not checked. `publish = false` stays.
-See `ROADMAP.md` D1.
+libraries; `elfreader` was the first final choice and was dropped because "reader" says read-only and the owner expects
+modification to be wanted later. **`elfobjkit`** is the owner's choice (2026-12-05): "obj" because the object-file formats are
+closely related, "elf" because ELF is the format built. It is free on crates.io, PyPI and npm and in `D:\code`, with no
+one-keystroke neighbour in the PyPI snapshot (`projecthub shells names --index`). Trademarks not checked. `publish = false`
+stays. See `ROADMAP.md` D1 and D5.
 
 ## Ladder
 

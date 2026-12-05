@@ -1,9 +1,9 @@
-//! The `measure.*` rows (real files, gated on `ELFREADER_REAL_DIR`) of `ROADMAP.md`. Images elsewhere are hand-built from
+//! The `measure.*` rows (real files, gated on `ELFOBJKIT_REAL_DIR`) of `ROADMAP.md`. Images elsewhere are hand-built from
 //! `docs/sources.md`; the tests here read real files, read-only, and copy nothing into the repository.
 //!
-//! `ELFREADER_REAL_DIR` names a directory that is walked recursively (symbolic links are not followed); every regular
-//! file whose first four bytes are the ELF magic is parsed and exercised. `ELFREADER_REAL_REPORT` (optional) is a file
-//! outside the repository that receives a human-readable report. `ELFREADER_REAL_MAX_FILES` (optional) caps the
+//! `ELFOBJKIT_REAL_DIR` names a directory that is walked recursively (symbolic links are not followed); every regular
+//! file whose first four bytes are the ELF magic is parsed and exercised. `ELFOBJKIT_REAL_REPORT` (optional) is a file
+//! outside the repository that receives a human-readable report. `ELFOBJKIT_REAL_MAX_FILES` (optional) caps the
 //! number of ELF files measured, for a quick run over a slow share.
 
 use std::collections::BTreeMap;
@@ -14,8 +14,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
-use elfreader::shdr::{SHF_COMPRESSED, SHT_DYNAMIC, SHT_DYNSYM, SHT_REL, SHT_RELA, SHT_SYMTAB};
-use elfreader::{Class, Data, Elf};
+use elfobjkit::shdr::{SHF_COMPRESSED, SHT_DYNAMIC, SHT_DYNSYM, SHT_REL, SHT_RELA, SHT_SYMTAB};
+use elfobjkit::{Class, Data, Elf};
 
 /// The structure sizes derived in `docs/sources.md` E2 (not printed by the gABI).
 #[derive(Debug, Clone, Copy)]
@@ -109,14 +109,14 @@ fn type_label(t: u16) -> String {
 }
 
 fn machine_label(m: u16) -> String {
-    match elfreader::header::machine_name(m) {
+    match elfobjkit::header::machine_name(m) {
         Some(n) => format!("{m} ({n})"),
         None => format!("{m} (unnamed)"),
     }
 }
 
 fn osabi_label(o: u8) -> String {
-    match elfreader::ident::osabi_name(o) {
+    match elfobjkit::ident::osabi_name(o) {
         Some(n) => format!("{o} ({n})"),
         None => format!("{o} (unnamed)"),
     }
@@ -150,7 +150,7 @@ fn raw_note_walk(bytes: &[u8], msb: bool, unit: u64) -> bool {
 /// dynamic section and strings, and the hash table. Anything that errors is a failure, recorded with the file name.
 #[allow(clippy::too_many_lines)]
 fn analyze_m3(elf: &Elf<'_>, r: &mut FileResult) {
-    use elfreader::note::NotePadding;
+    use elfobjkit::note::NotePadding;
     let msb = elf.header.ident.data == Data::Msb;
     let class = match elf.header.ident.class {
         Class::Elf32 => "ELF32",
@@ -159,7 +159,7 @@ fn analyze_m3(elf: &Elf<'_>, r: &mut FileResult) {
     let mut note_sources: Vec<(String, Vec<u8>)> = Vec::new();
     if let Ok(shs) = elf.section_headers() {
         for (i, sh) in (0u32..).zip(shs.iter()) {
-            if sh.sh_type == elfreader::shdr::SHT_NOTE {
+            if sh.sh_type == elfobjkit::shdr::SHT_NOTE {
                 if let Ok(b) = elf.section_bytes(&sh) {
                     note_sources.push((format!("section #{i}"), b.to_vec()));
                 }
@@ -176,7 +176,7 @@ fn analyze_m3(elf: &Elf<'_>, r: &mut FileResult) {
                 Ok(None) => {}
                 Err(e) => r.failures.push(format!("relocations #{i}: {e}")),
             }
-            if sh.sh_type == elfreader::shdr::SHT_HASH {
+            if sh.sh_type == elfobjkit::shdr::SHT_HASH {
                 match elf.sysv_hash(&sh) {
                     Ok(Some(h)) => {
                         r.item_keys.push(("SysV hash tables".into(), 1));
@@ -190,7 +190,7 @@ fn analyze_m3(elf: &Elf<'_>, r: &mut FileResult) {
     }
     if let Ok(phs) = elf.program_headers() {
         for (i, ph) in (0u32..).zip(phs.iter()) {
-            if ph.p_type == elfreader::phdr::PT_NOTE {
+            if ph.p_type == elfobjkit::phdr::PT_NOTE {
                 if let Ok(b) = elf.segment_bytes(&ph) {
                     note_sources.push((format!("segment #{i}"), b.to_vec()));
                 }
@@ -351,7 +351,7 @@ fn analyze(path: &Path, bytes: &[u8]) -> FileResult {
                 let name = ph
                     .type_name_for_machine(h.machine)
                     .map_or_else(|| format!("0x{:x}", ph.p_type), str::to_owned);
-                counts[1] += u64::from(ph.p_type == elfreader::phdr::PT_LOAD);
+                counts[1] += u64::from(ph.p_type == elfobjkit::phdr::PT_LOAD);
                 r.item_keys.push((format!("segment type: {name}"), 1));
                 if let Err(e) = elf.segment_bytes(&ph) {
                     r.failures.push(format!("segment_bytes ({name}): {e}"));
@@ -383,7 +383,7 @@ fn analyze(path: &Path, bytes: &[u8]) -> FileResult {
                 let tname = sh
                     .type_name()
                     .map_or_else(|| format!("0x{:x}", sh.sh_type), str::to_owned);
-                counts[3] += u64::from(sh.sh_type == elfreader::shdr::SHT_NOTE);
+                counts[3] += u64::from(sh.sh_type == elfobjkit::shdr::SHT_NOTE);
                 r.item_keys.push((format!("section type: {tname}"), 1));
                 if let Err(e) = elf.section_bytes(&sh) {
                     r.failures
@@ -515,7 +515,7 @@ fn run(dir: &Path) -> Run {
     let mut skipped_links = 0;
     let mut unreadable = Vec::new();
     walk(dir, &mut files, &mut skipped_links, &mut unreadable);
-    let max: usize = std::env::var("ELFREADER_REAL_MAX_FILES")
+    let max: usize = std::env::var("ELFOBJKIT_REAL_MAX_FILES")
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(usize::MAX);
@@ -606,7 +606,7 @@ fn report(run: &Run) -> String {
     }
     let refused: Vec<_> = run.results.iter().filter(|r| r.refusal.is_some()).collect();
     let mut s = String::new();
-    let _ = writeln!(s, "elfreader real-file measurement");
+    let _ = writeln!(s, "elfobjkit real-file measurement");
     let _ = writeln!(s, "directory: {}", run.dir);
     let _ = writeln!(s, "regular files seen: {}", run.regular_files);
     let _ = writeln!(s, "symbolic links not followed: {}", run.skipped_links);
@@ -681,10 +681,10 @@ fn report(run: &Run) -> String {
 }
 
 fn gated_dir() -> Option<PathBuf> {
-    let dir = std::env::var_os("ELFREADER_REAL_DIR");
+    let dir = std::env::var_os("ELFOBJKIT_REAL_DIR");
     if dir.is_none() {
         eprintln!(
-            "SKIPPED: ELFREADER_REAL_DIR is not set; the real-file measurement (measure.wsl) did not run"
+            "SKIPPED: ELFOBJKIT_REAL_DIR is not set; the real-file measurement (measure.wsl) did not run"
         );
     }
     dir.map(PathBuf::from)
@@ -694,7 +694,7 @@ fn measured(dir: &Path) -> &'static Run {
     static RUN: OnceLock<Run> = OnceLock::new();
     RUN.get_or_init(|| {
         let run = run(dir);
-        if let Some(p) = std::env::var_os("ELFREADER_REAL_REPORT") {
+        if let Some(p) = std::env::var_os("ELFOBJKIT_REAL_REPORT") {
             fs::write(&p, report(&run)).expect("write the report");
         }
         eprintln!(

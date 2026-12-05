@@ -6,14 +6,14 @@
 mod common;
 
 use common::{DATA, Ph, Sh, Spec, all_specs};
-use elfreader::dynamic::{
+use elfobjkit::dynamic::{
     AddrSize, DF_BIND_NOW, DF_ORIGIN, DF_STATIC_TLS, DF_SYMBOLIC, DF_TEXTREL, DT_ENCODING, DT_HIOS,
     DT_HIPROC, DT_LOOS, DT_LOPROC, DT_PREINIT_ARRAY, DynEntry, DynamicEnd, SysvHash, TagKind,
     elf_hash, tag_kind, tag_name,
 };
-use elfreader::phdr::{PT_DYNAMIC, PT_LOAD, PT_NOTE};
-use elfreader::shdr::{SHT_DYNAMIC, SHT_HASH, SHT_PROGBITS};
-use elfreader::{Elf, Error, Limits, Violation};
+use elfobjkit::phdr::{PT_DYNAMIC, PT_LOAD, PT_NOTE};
+use elfobjkit::shdr::{SHT_DYNAMIC, SHT_HASH, SHT_PROGBITS};
+use elfobjkit::{Elf, Error, Limits, Violation};
 
 /// Size of one dynamic entry (E2, derived): 8 bytes in ELF32, 16 in ELF64.
 fn esz(spec: &Spec) -> usize {
@@ -1026,7 +1026,7 @@ fn lookup_follows_the_chain() {
 
         // A table of an ELF in the other layouts and sections: other types give None.
         let sec = elf.section_headers().unwrap().get(1).unwrap();
-        let other = elfreader::SectionHeader {
+        let other = elfobjkit::SectionHeader {
             sh_type: SHT_PROGBITS,
             ..sec
         };
@@ -1256,7 +1256,7 @@ fn a_section_of_another_type_is_not_a_dynamic_array() {
         let elf = Elf::parse(&img).unwrap();
         let sh = elf.section_headers().unwrap().get(1).unwrap();
         assert!(elf.dynamic_from_section(&sh).unwrap().is_some());
-        let other = elfreader::SectionHeader {
+        let other = elfobjkit::SectionHeader {
             sh_type: SHT_PROGBITS,
             ..sh
         };
@@ -1265,7 +1265,7 @@ fn a_section_of_another_type_is_not_a_dynamic_array() {
         let elf = Elf::parse(&img).unwrap();
         let ph = elf.program_headers().unwrap().get(0).unwrap();
         assert!(elf.dynamic_from_segment(&ph).unwrap().is_some());
-        let other = elfreader::ProgramHeader {
+        let other = elfobjkit::ProgramHeader {
             p_type: PT_LOAD,
             ..ph
         };

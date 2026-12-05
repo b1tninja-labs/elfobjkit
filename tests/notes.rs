@@ -9,11 +9,11 @@
 mod common;
 
 use common::{DATA, Ph, Sh, Spec, all_specs};
-use elfreader::Class::{Elf32, Elf64};
-use elfreader::note::{NOTE_HEADER_LEN, NotePadding, Notes};
-use elfreader::phdr::PT_NOTE;
-use elfreader::shdr::{SHT_NOTE, SHT_PROGBITS};
-use elfreader::{Elf, Error, Limits};
+use elfobjkit::Class::{Elf32, Elf64};
+use elfobjkit::note::{NOTE_HEADER_LEN, NotePadding, Notes};
+use elfobjkit::phdr::PT_NOTE;
+use elfobjkit::shdr::{SHT_NOTE, SHT_PROGBITS};
+use elfobjkit::{Elf, Error, Limits};
 
 /// Appends one note in `spec`'s byte order with name and descriptor each padded with zeros to `unit` bytes. `namesz`
 /// and `descsz` are written as given, so a test can lie about them.
@@ -377,9 +377,9 @@ fn raw(spec: &Spec, bytes: &[u8], unit: u64, cap: u64) -> Vec<Result<Owned, Erro
     collect(Notes::new(
         bytes,
         if spec.data == 1 {
-            elfreader::Data::Lsb
+            elfobjkit::Data::Lsb
         } else {
-            elfreader::Data::Msb
+            elfobjkit::Data::Msb
         },
         unit,
         cap,
@@ -469,7 +469,7 @@ fn an_error_ends_the_walk_and_unit_zero_means_four() {
     let mut c = Vec::new();
     push_note(&spec, &mut c, 4, b"ok", &[1], 1);
     c.extend_from_slice(&[0xff; 12]);
-    let mut it = Notes::new(&c, elfreader::Data::Lsb, 4, u64::MAX);
+    let mut it = Notes::new(&c, elfobjkit::Data::Lsb, 4, u64::MAX);
     assert!(it.next().unwrap().is_ok());
     assert!(it.next().unwrap().is_err());
     assert!(it.next().is_none());
@@ -478,8 +478,8 @@ fn an_error_ends_the_walk_and_unit_zero_means_four() {
     let mut c = Vec::new();
     push_note(&spec, &mut c, 4, b"abcd", &[1, 2, 3], 1);
     push_note(&spec, &mut c, 4, b"e", &[], 2);
-    let zero: Vec<_> = Notes::new(&c, elfreader::Data::Lsb, 0, 9).collect();
-    let four: Vec<_> = Notes::new(&c, elfreader::Data::Lsb, 4, 9).collect();
+    let zero: Vec<_> = Notes::new(&c, elfobjkit::Data::Lsb, 0, 9).collect();
+    let four: Vec<_> = Notes::new(&c, elfobjkit::Data::Lsb, 4, 9).collect();
     assert_eq!(zero, four);
     assert_eq!(four.len(), 2);
 }

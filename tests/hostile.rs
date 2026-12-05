@@ -5,13 +5,13 @@
 mod common;
 
 use common::{DATA, Ph, Sh, Spec, all_specs};
-use elfreader::limits::{MAX_DYNAMIC_ENTRIES, MAX_NOTES, MAX_PROGRAM_HEADERS, MAX_SECTIONS};
-use elfreader::phdr::{PT_DYNAMIC, PT_INTERP, PT_LOAD, PT_NOTE};
-use elfreader::shdr::{
+use elfobjkit::limits::{MAX_DYNAMIC_ENTRIES, MAX_NOTES, MAX_PROGRAM_HEADERS, MAX_SECTIONS};
+use elfobjkit::phdr::{PT_DYNAMIC, PT_INTERP, PT_LOAD, PT_NOTE};
+use elfobjkit::shdr::{
     SHF_COMPRESSED, SHT_GROUP, SHT_NOBITS, SHT_PROGBITS, SHT_REL, SHT_STRTAB, SHT_SYMTAB,
 };
-use elfreader::shdr::{SHT_DYNAMIC, SHT_DYNSYM, SHT_HASH, SHT_NOTE, SHT_RELA};
-use elfreader::{Elf, Error, Header, Limits};
+use elfobjkit::shdr::{SHT_DYNAMIC, SHT_DYNSYM, SHT_HASH, SHT_NOTE, SHT_RELA};
+use elfobjkit::{Elf, Error, Header, Limits};
 
 #[test]
 fn counts_beyond_the_buffer_are_refused() {

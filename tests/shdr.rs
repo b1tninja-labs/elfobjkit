@@ -6,12 +6,12 @@
 mod common;
 
 use common::{DATA, Sh, Spec, all_specs};
-use elfreader::shdr::{
+use elfobjkit::shdr::{
     SHF_ALLOC, SHF_COMPRESSED, SHF_GROUP, SHF_INFO_LINK, SHF_MASKOS, SHF_MASKPROC, SHT_DYNAMIC,
     SHT_GROUP, SHT_NOBITS, SHT_NULL, SHT_PROGBITS, SHT_REL, SHT_RELA, SHT_STRTAB, SHT_SYMTAB,
     SHT_SYMTAB_SHNDX,
 };
-use elfreader::{Elf, Error, SectionHeader, SectionTypeClass, Violation};
+use elfobjkit::{Elf, Error, SectionHeader, SectionTypeClass, Violation};
 
 fn sh_of(h: &Sh) -> SectionHeader {
     SectionHeader {

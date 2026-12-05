@@ -5,9 +5,9 @@
 mod common;
 
 use common::{DATA, Sh, Spec, all_specs};
-use elfreader::shdr::{SHT_PROGBITS, SHT_STRTAB, SHT_SYMTAB};
-use elfreader::strtab::{StringTable, string_at};
-use elfreader::{Elf, Error, Violation};
+use elfobjkit::shdr::{SHT_PROGBITS, SHT_STRTAB, SHT_SYMTAB};
+use elfobjkit::strtab::{StringTable, string_at};
+use elfobjkit::{Elf, Error, Violation};
 
 /// The 25-byte table of the gABI's string-table figure (E17), written out byte by byte.
 const FIGURE: [u8; 25] = [

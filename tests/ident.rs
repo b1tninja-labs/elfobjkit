@@ -5,8 +5,8 @@
 mod common;
 
 use common::Spec;
-use elfreader::ident::{osabi_is_arch_specific, osabi_name};
-use elfreader::{Class, Data, Error, Header, Ident, Violation};
+use elfobjkit::ident::{osabi_is_arch_specific, osabi_name};
+use elfobjkit::{Class, Data, Error, Header, Ident, Violation};
 
 #[test]
 fn wrong_magic_is_not_elf() {

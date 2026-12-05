@@ -5,8 +5,8 @@
 mod common;
 
 use common::Spec;
-use elfreader::header::machine_name;
-use elfreader::{Error, Header, Limits, TypeClass, Violation};
+use elfobjkit::header::machine_name;
+use elfobjkit::{Error, Header, Limits, TypeClass, Violation};
 
 fn lim() -> Limits {
     Limits::default()

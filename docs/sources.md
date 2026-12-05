@@ -1,4 +1,4 @@
-# elfreader sources: the specification spine
+# elfobjkit sources: the specification spine
 
 Written 2026-12-04 (M0). **Read** means the text was read for this project; **derived** means a number follows from
 what was read (field order, natural alignment) and is printed nowhere; **unverified** means a statement is derived,
@@ -37,7 +37,7 @@ length, and every claim in `PLAN.md` and `ROADMAP.md` comes from the text listed
 | Where | What it holds | Consequence here |
 |---|---|---|
 | `D:\code\pekit` (`docs/sources.md`, `ROADMAP.md`) | The model: PE/COFF reader, `Limits`, `[open]` rows with `#[ignore]` stubs, measurement against 2,208 real signed files, and the lesson that a hard refusal nothing depends on was a bug (alignment rules became violations) | Same shape; rules that are not needed to read bytes are reported violations here from the start |
-| `D:\code\dwarfkit` (`PLAN.md`, `docs/sources.md`) | DWARF decoding. Its caller passes `.debug_*` section bytes already decompressed and relocated, plus the byte order; "containers are `elfkit`, `pekit`..." | This crate hands out section bytes and the byte order and **never decodes DWARF**. dwarfkit's text still says `elfkit`; the crate is `elfreader` (`elfkit` is taken, `ROADMAP.md` D1). Updating that text is the coordinator's step |
+| `D:\code\dwarfkit` (`PLAN.md`, `docs/sources.md`) | DWARF decoding. Its caller passes `.debug_*` section bytes already decompressed and relocated, plus the byte order; "containers are `elfkit`, `pekit`..." | This crate hands out section bytes and the byte order and **never decodes DWARF**. dwarfkit's text still says `elfkit`; the crate is `elfobjkit` (`elfkit` is taken, `ROADMAP.md` D1). Updating that text is the coordinator's step |
 | `diskkit/PLAN.md` | Stack layout and the `ByteSource` decision | Input type is owner decision D2 here, settled together with `diskkit`'s |
 | `PORTFOLIO.md` | `pekit` and `dwarfkit` entries; no ELF entry | Registering this project is the coordinator's job; not edited here |
 
@@ -175,7 +175,7 @@ owner-tunable (D4). Proposed defaults; the crate returns an error for anything a
 ## Real files
 
 Measured 2026-12-05 over files on this machine, read-only, nothing copied or stored (`tests/real.rs`, gated on
-`ELFREADER_REAL_DIR`, optional report path `ELFREADER_REAL_REPORT`). The Arch Linux WSL 2 distribution is reached as
+`ELFOBJKIT_REAL_DIR`, optional report path `ELFOBJKIT_REAL_REPORT`). The Arch Linux WSL 2 distribution is reached as
 `\\wsl$\archlinux`. A subagent built the harness and measured; the coordinator reran `usr\bin` and `usr\lib` after adding the M3
 readers. **No file was refused by `Elf::parse` in any run.**
 
