@@ -37,7 +37,8 @@ fn ph_of(p: &Ph) -> ProgramHeader {
 }
 
 fn violations(spec: &Spec, phs: &[Ph]) -> Vec<Violation> {
-    let img = spec.build(phs, &[], DATA);
+    // Big enough for every segment the rule tests describe, so none is also reported unreadable.
+    let img = spec.build(phs, &[], 0x2000);
     Elf::parse(&img).unwrap().violations()
 }
 

@@ -7,9 +7,9 @@ mod common;
 
 use common::{DATA, Sh, Spec, all_specs};
 use elfobjkit::shdr::{
-    SHF_ALLOC, SHF_COMPRESSED, SHF_GROUP, SHF_INFO_LINK, SHF_MASKOS, SHF_MASKPROC, SHT_DYNAMIC,
-    SHT_GROUP, SHT_NOBITS, SHT_NULL, SHT_PROGBITS, SHT_REL, SHT_RELA, SHT_STRTAB, SHT_SYMTAB,
-    SHT_SYMTAB_SHNDX,
+    SHF_ALLOC, SHF_COMPRESSED, SHF_GROUP, SHF_INFO_LINK, SHF_LINK_ORDER, SHF_MASKOS, SHF_MASKPROC,
+    SHT_DYNAMIC, SHT_GROUP, SHT_NOBITS, SHT_NULL, SHT_PROGBITS, SHT_REL, SHT_RELA, SHT_STRTAB,
+    SHT_SYMTAB, SHT_SYMTAB_SHNDX,
 };
 use elfobjkit::{Elf, Error, SectionHeader, SectionTypeClass, Violation};
 
@@ -972,5 +972,145 @@ fn group_size_not_a_multiple_of_4_is_refused() {
                 .unwrap()
                 .is_some()
         );
+    }
+}
+
+#[test]
+fn unreadable_tables_and_bytes_are_named_by_violations() {
+    for spec in all_specs() {
+        // The section header table ends past the buffer.
+        let mut img = spec.build(&[], &[null(), plain(DATA, 4)], DATA + 4);
+        let (at, n) = if spec.is32() { (32, 4) } else { (40, 8) };
+        spec.put(&mut img, at, 0x7fff_0000, n);
+        assert_eq!(
+            Elf::parse(&img).unwrap().violations(),
+            vec![Violation::SectionHeaderTableUnreadable]
+        );
+
+        // The program header table ends past the buffer (e_phoff at 28 or 32, e_phnum at 44 or 56; E2).
+        let mut img = spec.build(&[], &[], DATA);
+        let (at, num) = if spec.is32() { (28, 44) } else { (32, 56) };
+        spec.put(&mut img, at, 0x7fff_0000, n);
+        spec.put(&mut img, num, 1, 2);
+        assert_eq!(
+            Elf::parse(&img).unwrap().violations(),
+            vec![Violation::ProgramHeaderTableUnreadable]
+        );
+
+        // A symbol table far outside the file; a zero-length one holds nothing and is not reported.
+        let far = |size: u64| Sh {
+            sh_type: SHT_SYMTAB,
+            offset: 0x7fff_0000,
+            size,
+            entsize: if spec.is32() { 16 } else { 24 },
+            ..Sh::default()
+        };
+        let img = spec.build(&[], &[null(), far(48), far(0)], DATA);
+        let v = Elf::parse(&img).unwrap().violations();
+        assert_eq!(v, vec![Violation::SectionUnreadable { section: 1 }]);
+
+        // e_shstrndx past the section count (e_shstrndx at 50 or 62; E2).
+        let mut img = spec.build(&[], &[null()], DATA);
+        spec.put(&mut img, if spec.is32() { 50 } else { 62 }, 7, 2);
+        assert_eq!(
+            Elf::parse(&img).unwrap().violations(),
+            vec![Violation::SectionNameTableUnreadable]
+        );
+
+        // A segment outside the file; `PT_NULL` and an empty segment are not reported.
+        let seg = |p_type: u32, filesz: u64| common::Ph {
+            p_type,
+            offset: 0x7fff_0000,
+            filesz,
+            memsz: filesz,
+            ..common::Ph::default()
+        };
+        let img = spec.build(&[seg(0, 8), seg(4, 0), seg(4, 8)], &[], DATA);
+        assert_eq!(
+            Elf::parse(&img).unwrap().violations(),
+            vec![Violation::SegmentUnreadable { index: 2 }]
+        );
+    }
+}
+
+#[test]
+fn name_table_of_another_type_is_read_and_reported() {
+    for spec in all_specs() {
+        let names = b"\0.x\0";
+        let table = Sh {
+            name: 1,
+            ..plain(DATA, names.len() as u64)
+        };
+        let mut img = spec.build(&[], &[null(), table], DATA + names.len());
+        img[DATA..].copy_from_slice(names);
+        spec.put(&mut img, if spec.is32() { 50 } else { 62 }, 1, 2);
+        let elf = Elf::parse(&img).unwrap();
+        let sh = elf.section_headers().unwrap().get(1).unwrap();
+        assert_eq!(elf.section_name(&sh).unwrap(), Some(&b".x"[..]));
+        assert_eq!(
+            elf.violations(),
+            vec![Violation::SectionNameTableNotStringTable {
+                section: 1,
+                sh_type: SHT_PROGBITS
+            }]
+        );
+    }
+}
+
+#[test]
+fn link_order_makes_sh_link_a_section_index() {
+    for spec in all_specs() {
+        let ordered = |link: u32| Sh {
+            sh_type: SHT_PROGBITS,
+            flags: SHF_LINK_ORDER,
+            link,
+            ..Sh::default()
+        };
+        let shs = [null(), plain(DATA, 0), ordered(1), ordered(5), ordered(0)];
+        let img = spec.build(&[], &shs, DATA);
+        let elf = Elf::parse(&img).unwrap();
+        let table = elf.section_headers().unwrap();
+        assert_eq!(elf.linked_section(&table.get(2).unwrap()), Some(1));
+        assert_eq!(elf.linked_section(&table.get(3).unwrap()), None);
+        assert_eq!(elf.linked_section(&table.get(4).unwrap()), None);
+        assert_eq!(
+            violations(&spec, &shs),
+            vec![Violation::LinkOutOfRange {
+                section: 3,
+                link: 5
+            }]
+        );
+    }
+}
+
+/// A larger `e_shentsize` or `e_phentsize`: the last structure needs no padding after it, but must itself be whole.
+#[test]
+fn last_table_entry_needs_no_padding() {
+    for spec in all_specs() {
+        let (ph_len, sh_len): (u16, u16) = if spec.is32() { (32, 40) } else { (56, 64) };
+        let mut wide = spec.clone();
+        wide.shentsize = sh_len + 16;
+        let shs = [null(), plain(0x123, 0)];
+        let img = wide.build(&[], &shs, DATA);
+        let end = wide.header_len() + usize::from(wide.shentsize) + usize::from(sh_len);
+        let elf = Elf::parse(&img[..end]).unwrap();
+        let table = elf.section_headers().unwrap();
+        assert_eq!(table.get(1), Some(sh_of(&shs[1])));
+        assert_eq!(table.iter().count(), 2);
+        let elf = Elf::parse(&img[..end - 1]).unwrap();
+        assert!(elf.section_headers().is_err());
+
+        let mut wide = spec.clone();
+        wide.phentsize = ph_len + 16;
+        let load = common::Ph {
+            p_type: 1,
+            ..common::Ph::default()
+        };
+        let img = wide.build(&[load, load], &[], DATA);
+        let end = wide.header_len() + usize::from(wide.phentsize) + usize::from(ph_len);
+        let elf = Elf::parse(&img[..end]).unwrap();
+        assert_eq!(elf.program_headers().unwrap().iter().count(), 2);
+        let elf = Elf::parse(&img[..end - 1]).unwrap();
+        assert!(elf.program_headers().is_err());
     }
 }

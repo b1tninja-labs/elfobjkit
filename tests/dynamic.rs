@@ -1333,3 +1333,67 @@ fn string_table_at_the_edges_of_a_segment_and_wide_offsets() {
         );
     }
 }
+
+/// A broken section table with no `PT_DYNAMIC` is the table's error, not "no dynamic array"; with the segment it is
+/// still the fallback.
+#[test]
+fn unreadable_section_table_without_a_segment_is_an_error() {
+    for spec in all_specs() {
+        let mut img = section_image(&spec, &[(0, 0)], None);
+        // e_shoff far outside the buffer (E2: at 32 in ELF32, 40 in ELF64).
+        let (at, n) = if spec.is32() { (32, 4) } else { (40, 8) };
+        spec.put(&mut img, at, 0x7fff_0000, n);
+        let elf = Elf::parse(&img).unwrap();
+        let table_error = elf.section_headers().unwrap_err();
+        assert_eq!(elf.dynamic().unwrap_err(), table_error);
+
+        let mut img = segment_image(&spec, &[(1, 5), (0, 0)]);
+        spec.put(&mut img, at, 0x7fff_0000, n);
+        // e_shnum (E2: at 48 in ELF32, 60 in ELF64).
+        spec.put(&mut img, if spec.is32() { 48 } else { 60 }, 2, 2);
+        let elf = Elf::parse(&img).unwrap();
+        assert!(elf.section_headers().is_err());
+        assert_eq!(elf.dynamic().unwrap().unwrap().len(), 1);
+    }
+}
+
+/// A `SHT_DYNAMIC` section above the entry cap is an error even when a shorter `PT_DYNAMIC` segment exists, and
+/// `violations` says the array was not walked.
+#[test]
+fn section_above_the_cap_does_not_fall_back_to_the_segment() {
+    for spec in all_specs() {
+        let e = esz(&spec) as u64;
+        let ph = Ph {
+            p_type: PT_DYNAMIC,
+            offset: DATA as u64,
+            filesz: e,
+            memsz: e,
+            ..Ph::default()
+        };
+        let dynsec = Sh {
+            sh_type: SHT_DYNAMIC,
+            offset: DATA as u64,
+            size: 3 * e,
+            ..Sh::default()
+        };
+        let mut img = spec.build(&[ph], &[Sh::default(), dynsec], DATA + 0x100);
+        put_dyns(&spec, &mut img, DATA, &[(1, 1), (1, 1), (1, 1)]);
+        let elf = Elf::parse_with(&img, &with_limit(2)).unwrap();
+        assert_eq!(
+            elf.dynamic().unwrap_err(),
+            Error::TooMany {
+                what: "dynamic entries",
+                count: 3,
+                cap: 2
+            }
+        );
+        assert_eq!(
+            elf.dynamic_violations(),
+            vec![Violation::DynamicAboveCap { cap: 2 }]
+        );
+        assert!(
+            elf.violations()
+                .contains(&Violation::DynamicAboveCap { cap: 2 })
+        );
+    }
+}

@@ -5,6 +5,9 @@
 //! file whose first four bytes are the ELF magic is parsed and exercised. `ELFOBJKIT_REAL_REPORT` (optional) is a file
 //! outside the repository that receives a human-readable report. `ELFOBJKIT_REAL_MAX_FILES` (optional) caps the
 //! number of ELF files measured, for a quick run over a slow share.
+//!
+//! The gated tests are `#[ignore]`d: run them with `cargo test --test real -- --include-ignored`. Run that way without
+//! `ELFOBJKIT_REAL_DIR` they fail rather than pass having measured nothing.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -680,14 +683,10 @@ fn report(run: &Run) -> String {
     s
 }
 
-fn gated_dir() -> Option<PathBuf> {
-    let dir = std::env::var_os("ELFOBJKIT_REAL_DIR");
-    if dir.is_none() {
-        eprintln!(
-            "SKIPPED: ELFOBJKIT_REAL_DIR is not set; the real-file measurement (measure.wsl) did not run"
-        );
-    }
-    dir.map(PathBuf::from)
+fn gated_dir() -> PathBuf {
+    std::env::var_os("ELFOBJKIT_REAL_DIR")
+        .map(PathBuf::from)
+        .expect("ELFOBJKIT_REAL_DIR is not set: the real-file measurement (measure.wsl) cannot run")
 }
 
 fn measured(dir: &Path) -> &'static Run {
@@ -708,28 +707,22 @@ fn measured(dir: &Path) -> &'static Run {
 }
 
 #[test]
+#[ignore = "needs ELFOBJKIT_REAL_DIR"]
 fn every_elf_file_in_the_directory_reads() {
-    let Some(dir) = gated_dir() else { return };
+    let dir = gated_dir();
     let run = measured(&dir);
     assert!(
         !run.results.is_empty(),
         "no ELF file under {}: the measurement measured nothing",
         run.dir
     );
-    // Refusals are recorded, not forbidden (`measure.refusals` judges them later); but each must be a listed one.
-    let rep = report(run);
-    for r in run.results.iter().filter(|r| r.refusal.is_some()) {
-        assert!(
-            rep.contains(&r.path),
-            "refused file {} is not listed",
-            r.path
-        );
-    }
+    assert_all_read(run);
 }
 
 #[test]
+#[ignore = "needs ELFOBJKIT_REAL_DIR"]
 fn entry_sizes_match_the_derived_structure_sizes() {
-    let Some(dir) = gated_dir() else { return };
+    let dir = gated_dir();
     let run = measured(&dir);
     let mut bad = Vec::new();
     for r in &run.results {
@@ -781,8 +774,9 @@ fn item_total(run: &Run, key: &str) -> u64 {
 }
 
 #[test]
+#[ignore = "needs ELFOBJKIT_REAL_DIR"]
 fn note_padding_reading_consumes_real_sections_exactly() {
-    let Some(dir) = gated_dir() else { return };
+    let dir = gated_dir();
     let run = measured(&dir);
     // The hand walk (independent of the crate) over every note section and segment: no ELF64 file in the measured
     // directory needs 8-byte padding, which is what the gABI text says (A3); the crate's default reading (4 bytes) errs
@@ -807,11 +801,16 @@ fn note_padding_reading_consumes_real_sections_exactly() {
 }
 
 #[test]
+#[ignore = "needs ELFOBJKIT_REAL_DIR"]
 fn refusals_in_the_real_run_are_justified() {
-    let Some(dir) = gated_dir() else { return };
+    let dir = gated_dir();
     let run = measured(&dir);
-    // Nothing is refused, and the only access errors are none: violations are reported separately and are listed in
-    // the report with their file names (docs/sources.md, "Real files").
+    assert_all_read(run);
+}
+
+/// Nothing is refused and nothing fails to read. Violations are reported separately and are listed in the report with
+/// their file names (docs/sources.md, "Real files").
+fn assert_all_read(run: &Run) {
     let refused: Vec<_> = run
         .results
         .iter()

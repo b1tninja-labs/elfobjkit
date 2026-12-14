@@ -1,7 +1,7 @@
 //! Section headers (E9 to E15). Offsets are the derived ones of `docs/sources.md` E2; fields are widened to `u64`.
 
 use crate::error::Error;
-use crate::header::Table;
+use crate::header::{SHDR32, SHDR64, Table};
 use crate::ident::{Class, Data};
 use crate::rd::Rd;
 
@@ -213,7 +213,7 @@ impl SectionHeader {
         self.flags & SHF_MASKPROC
     }
 
-    /// Whether `sh_link` is a section header index for this type (E13).
+    /// Whether `sh_link` is a section header index: by type (E13), or for any section with `SHF_LINK_ORDER` (E11).
     #[must_use]
     pub const fn link_is_section(&self) -> bool {
         matches!(
@@ -226,7 +226,7 @@ impl SectionHeader {
                 | SHT_DYNSYM
                 | SHT_GROUP
                 | SHT_SYMTAB_SHNDX
-        )
+        ) || self.flags & SHF_LINK_ORDER != 0
     }
 
     /// Whether `sh_info` is a section header index: for `SHT_REL`, `SHT_RELA`, or any section with `SHF_INFO_LINK`
@@ -294,9 +294,14 @@ impl<'a> SectionHeaders<'a> {
             .offset
             .checked_add(index.checked_mul(u64::from(t.entsize))?)?;
         let start = usize::try_from(start).ok()?;
+        // Only the structure is read: a larger entry size's padding may be absent after the last one.
+        let size = match self.class {
+            Class::Elf32 => SHDR32,
+            Class::Elf64 => SHDR64,
+        };
         let entry = self
             .bytes
-            .get(start..start.checked_add(usize::from(t.entsize))?)?;
+            .get(start..start.checked_add(usize::from(size))?)?;
         SectionHeader::read(entry, self.class, self.data).ok()
     }
 

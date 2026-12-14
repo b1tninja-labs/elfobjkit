@@ -4,9 +4,11 @@ use crate::error::{Error, Violation};
 use crate::header::{Header, Table};
 use crate::ident::{Class, Data};
 use crate::limits::Limits;
-use crate::phdr::{PT_INTERP, PT_LOAD, PT_PHDR, ProgramHeader, ProgramHeaders};
+use crate::phdr::{PT_INTERP, PT_LOAD, PT_NULL, PT_PHDR, ProgramHeader, ProgramHeaders};
 use crate::rd::{Rd, range};
-use crate::shdr::{SHF_COMPRESSED, SHT_GROUP, SHT_NOBITS, SHT_NULL, SectionHeader, SectionHeaders};
+use crate::shdr::{
+    SHF_COMPRESSED, SHT_GROUP, SHT_NOBITS, SHT_NULL, SHT_STRTAB, SectionHeader, SectionHeaders,
+};
 use crate::strtab::string_at;
 
 /// A parsed compression header and the compressed bytes that follow it (E14). Nothing is decompressed.
@@ -205,7 +207,8 @@ impl<'a> Elf<'a> {
     }
 
     /// The name of a section, from the string table `e_shstrndx` designates (E9, E17). `None` when the file has no
-    /// name table; `sh_name` 0 is the empty name.
+    /// name table; `sh_name` 0 is the empty name. The table's type is not required to be `SHT_STRTAB`: names are read
+    /// from whatever section is designated, and [`Elf::violations`] reports it.
     ///
     /// # Errors
     ///
@@ -303,24 +306,57 @@ impl<'a> Elf<'a> {
     }
 
     /// Every rule of the gABI the file does not follow, as far as the tables can be read: the header's, the program
-    /// header rules (E22), section header 0 and link ranges (E12, E13), and overlapping section bytes (E9).
+    /// header rules (E22), section header 0 and link ranges (E12, E13), the type of the section-name table (E17) and
+    /// overlapping section bytes (E9). What cannot be read, and so was not checked, is named too: a header table, the
+    /// name table's index, a section's or segment's bytes, or a dynamic array above the cap.
     #[must_use]
     pub fn violations(&self) -> Vec<Violation> {
         let mut v = self.header.violations();
         if let Ok(Some(t)) = &self.sections {
             v.extend(t.violations.iter().copied());
         }
-        if let Ok(phs) = self.program_headers() {
-            program_rules(&phs, &mut v);
+        match self.program_headers() {
+            Ok(phs) => {
+                program_rules(&phs, &mut v);
+                for (index, ph) in (0u64..).zip(phs.iter()) {
+                    if ph.p_type != PT_NULL && ph.filesz > 0 && self.segment_bytes(&ph).is_err() {
+                        v.push(Violation::SegmentUnreadable { index });
+                    }
+                }
+            }
+            Err(_) => v.push(Violation::ProgramHeaderTableUnreadable),
         }
-        if let Ok(shs) = self.section_headers() {
-            self.section_rules(&shs, &mut v);
+        match self.section_headers() {
+            Ok(shs) => {
+                self.section_rules(&shs, &mut v);
+                self.name_table_rules(&shs, &mut v);
+            }
+            // The name table's index cannot be checked without the table, so it is not reported separately.
+            Err(_) => v.push(Violation::SectionHeaderTableUnreadable),
         }
         v.extend(self.string_table_violations());
         v.extend(self.symbol_violations());
         v.extend(self.relocation_violations());
         v.extend(self.dynamic_violations());
         v
+    }
+
+    fn name_table_rules(&self, shs: &SectionHeaders<'_>, v: &mut Vec<Violation>) {
+        match self.names {
+            Ok(Some(index)) => {
+                let section = u64::from(index);
+                if let Some(sh) = shs.get(section) {
+                    if sh.sh_type != SHT_STRTAB {
+                        v.push(Violation::SectionNameTableNotStringTable {
+                            section,
+                            sh_type: sh.sh_type,
+                        });
+                    }
+                }
+            }
+            Ok(None) => {}
+            Err(_) => v.push(Violation::SectionNameTableUnreadable),
+        }
     }
 
     fn section_rules(&self, shs: &SectionHeaders<'_>, v: &mut Vec<Violation>) {
@@ -342,6 +378,9 @@ impl<'a> Elf<'a> {
                     section: i,
                     info: sh.info,
                 });
+            }
+            if sh.size > 0 && self.section_bytes(&sh).is_err() {
+                v.push(Violation::SectionUnreadable { section: i });
             }
             if !sh.has_no_file_bytes() && sh.size > 0 {
                 spans.push((sh.offset, sh.offset.saturating_add(sh.size), i));

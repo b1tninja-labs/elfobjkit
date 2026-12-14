@@ -494,22 +494,27 @@ impl<'a> Dynamic<'a> {
 }
 
 impl<'a> Elf<'a> {
-    /// The dynamic array: from the first `SHT_DYNAMIC` section, or, when there is none or its bytes cannot be read,
-    /// from the first `PT_DYNAMIC` segment. `Ok(None)` when the file has neither.
+    /// The dynamic array: from the first `SHT_DYNAMIC` section, or, when there is none or its bytes (or the section
+    /// header table) cannot be read, from the first `PT_DYNAMIC` segment. `Ok(None)` when the file has neither. A
+    /// section above the entry cap is an error, not a reason to use the segment.
     ///
     /// # Errors
     ///
     /// [`Error::TooMany`] above `Limits::max_dynamic_entries`; the bytes' [`Error::OutOfBounds`]; or a table error
-    /// when no other source exists.
+    /// (section or program header table) when no other source exists.
     pub fn dynamic(&self) -> Result<Option<Dynamic<'a>>, Error> {
         let mut first_err = None;
-        if let Ok(shs) = self.section_headers() {
-            if let Some(sh) = shs.iter().find(|s| s.sh_type == SHT_DYNAMIC) {
-                match self.dynamic_from_section(&sh) {
-                    Ok(d) => return Ok(d),
-                    Err(e) => first_err = Some(e),
+        match self.section_headers() {
+            Ok(shs) => {
+                if let Some(sh) = shs.iter().find(|s| s.sh_type == SHT_DYNAMIC) {
+                    match self.dynamic_from_section(&sh) {
+                        Ok(d) => return Ok(d),
+                        Err(e @ Error::TooMany { .. }) => return Err(e),
+                        Err(e) => first_err = Some(e),
+                    }
                 }
             }
+            Err(e) => first_err = Some(e),
         }
         match self.program_headers() {
             Ok(phs) => match phs.iter().find(|p| p.p_type == PT_DYNAMIC) {
@@ -557,12 +562,13 @@ impl<'a> Elf<'a> {
     }
 
     /// The violations of the dynamic array: no `DT_NULL` before the end of the bytes (E25), and bytes after the last
-    /// whole entry. Empty when the file has no dynamic array or it cannot be read.
+    /// whole entry; or an array above the entry cap, which is not walked. Empty when the file has no dynamic array or
+    /// its bytes cannot be located (that is reported by [`Elf::violations`] against the table, section or segment).
     #[must_use]
     pub fn dynamic_violations(&self) -> Vec<Violation> {
         let mut v = Vec::new();
-        if let Ok(Some(d)) = self.dynamic() {
-            if d.end() == DynamicEnd::EndOfBytes {
+        match self.dynamic() {
+            Ok(Some(d)) if d.end() == DynamicEnd::EndOfBytes => {
                 v.push(Violation::DynamicNotTerminated);
                 if d.trailing_bytes() != 0 {
                     v.push(Violation::DynamicTrailingBytes {
@@ -570,6 +576,12 @@ impl<'a> Elf<'a> {
                     });
                 }
             }
+            Err(Error::TooMany {
+                what: "dynamic entries",
+                cap,
+                ..
+            }) => v.push(Violation::DynamicAboveCap { cap }),
+            _ => {}
         }
         v
     }
