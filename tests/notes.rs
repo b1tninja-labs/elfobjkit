@@ -1,7 +1,8 @@
 //! Tests for the `note.*` rows of `ROADMAP.md` (note sections and segments, E23). Images are hand-built from
 //! `docs/sources.md` E23 with the byte layout written out here, independently of the crate: three 4-byte words
-//! (`namesz`, `descsz`, `type`), then the name and the descriptor, each padded to the unit under test. None is from a
-//! real file. The padding unit of real ELF64 files is unverified (A3): both readings are built, neither is claimed.
+//! (`namesz`, `descsz`, `type`), then the name, zeros up to the next multiple of the unit, the descriptor and zeros up to
+//! the next multiple again: the descriptor and the next note are aligned, counted from the start of the bytes (E23, A3).
+//! None is from a real file.
 
 #![allow(clippy::too_many_arguments, clippy::unnecessary_wraps)]
 
@@ -15,8 +16,14 @@ use elfobjkit::phdr::PT_NOTE;
 use elfobjkit::shdr::{SHT_NOTE, SHT_PROGBITS};
 use elfobjkit::{Elf, Error, Limits};
 
-/// Appends one note in `spec`'s byte order with name and descriptor each padded with zeros to `unit` bytes. `namesz`
-/// and `descsz` are written as given, so a test can lie about them.
+/// `x` rounded up to a multiple of `unit`.
+fn up(x: usize, unit: usize) -> usize {
+    x.div_ceil(unit) * unit
+}
+
+/// Appends one note in `spec`'s byte order, padding with zeros so that the descriptor and the end of the note are
+/// multiples of `unit` from the start of `out`. `namesz` and `descsz` are written as given, so a test can lie about
+/// them.
 fn push_note_raw(
     spec: &Spec,
     out: &mut Vec<u8>,
@@ -32,11 +39,10 @@ fn push_note_raw(
     spec.put(out, at, u64::from(namesz), 4);
     spec.put(out, at + 4, u64::from(descsz), 4);
     spec.put(out, at + 8, u64::from(ty), 4);
-    // Padding is counted from the start of the name and of the descriptor, not from the start of the note.
     out.extend_from_slice(name);
-    out.resize(out.len() + (unit - name.len() % unit) % unit, 0);
+    out.resize(up(out.len(), unit), 0);
     out.extend_from_slice(desc);
-    out.resize(out.len() + (unit - desc.len() % unit) % unit, 0);
+    out.resize(up(out.len(), unit), 0);
 }
 
 /// A well-formed note: `namesz` counts the NUL, `descsz` the descriptor.
@@ -60,18 +66,23 @@ fn push_note(spec: &Spec, out: &mut Vec<u8>, unit: usize, name: &[u8], desc: &[u
 /// An image with a null section 0 and a note section at index 1 holding `content`, and a `PT_NOTE` segment over the same
 /// bytes. The unit is the caller's business: the image does not say which one the content follows.
 fn image(spec: &Spec, sh_type: u32, content: &[u8]) -> Vec<u8> {
+    image_aligned(spec, sh_type, content, 4)
+}
+
+/// [`image`] with `sh_addralign` and `p_align` set to `align`.
+fn image_aligned(spec: &Spec, sh_type: u32, content: &[u8], align: u64) -> Vec<u8> {
     let sh = Sh {
         sh_type,
         offset: DATA as u64,
         size: content.len() as u64,
-        addralign: 4,
+        addralign: align,
         ..Sh::default()
     };
     let ph = Ph {
         p_type: PT_NOTE,
         offset: DATA as u64,
         filesz: content.len() as u64,
-        align: 4,
+        align,
         ..Ph::default()
     };
     let mut img = spec.build(&[ph], &[Sh::default(), sh], DATA + content.len());
@@ -103,6 +114,18 @@ fn segment_walk(spec: &Spec, content: &[u8], pad: NotePadding) -> Vec<Result<Own
     collect(elf.segment_notes_with(&ph, pad).unwrap().unwrap())
 }
 
+/// The default walks (`section_notes`, `segment_notes`) of content declared to be aligned to `align`.
+fn default_walks(spec: &Spec, content: &[u8], align: u64) -> [Vec<Result<Owned, Error>>; 2] {
+    let img = image_aligned(spec, SHT_NOTE, content, align);
+    let elf = Elf::parse(&img).unwrap();
+    let sh = elf.section_headers().unwrap().get(1).unwrap();
+    let ph = elf.program_headers().unwrap().get(0).unwrap();
+    [
+        collect(elf.section_notes(&sh).unwrap().unwrap()),
+        collect(elf.segment_notes(&ph).unwrap().unwrap()),
+    ]
+}
+
 fn ok(name: &[u8], desc: &[u8], ty: u32) -> Result<Owned, Error> {
     Ok((name.to_vec(), desc.to_vec(), ty))
 }
@@ -113,7 +136,7 @@ fn note_fields_name_and_desc() {
         let unit = if spec.is32() { 4 } else { 8 };
         let mut c = Vec::new();
         push_note(&spec, &mut c, unit, b"GNU", &[1, 2, 3, 4], 0x0102_0304);
-        // Hand-written bytes of the first note (unit 4 or 8 pads "GNU\0" to 4 either way): the three words, name, desc.
+        // Hand-written bytes of the first note (the descriptor is at 16 with unit 4 and 8 alike): words, name, desc.
         let words: [u8; 12] = if spec.data == 1 {
             [4, 0, 0, 0, 4, 0, 0, 0, 4, 3, 2, 1]
         } else {
@@ -138,7 +161,7 @@ fn note_fields_name_and_desc() {
 fn note_without_name_is_valid() {
     for spec in all_specs() {
         let unit = if spec.is32() { 4 } else { 8 };
-        // namesz 0: no name bytes at all; the descriptor follows the header at once.
+        // namesz 0: no name bytes at all; the descriptor is at the first aligned offset after the header.
         let mut c = Vec::new();
         push_note_raw(&spec, &mut c, unit, 0, 4, 5, &[], &[0xde, 0xad, 0xbe, 0xef]);
         // namesz 1 holding only the NUL: a zero-length name (E23).
@@ -215,8 +238,9 @@ fn padding_unit_4_reads_the_next_note() {
 fn padding_unit_8_reads_the_next_note() {
     for spec in all_specs() {
         let c = two_notes(&spec, 8);
-        // 12 + 8 (name 5 -> 8) + 8 (desc 3 -> 8) = 28 per note, no extra alignment of the note start is applied.
-        assert_eq!(c.len(), 56);
+        // 12 + 5 -> 24 (descriptor), 24 + 3 -> 32 (next note); again 32 + 17 -> 56, 59 -> 64.
+        assert_eq!(c.len(), 64);
+        assert_eq!(&c[24..27], &[1, 2, 3]);
         let want = vec![ok(b"abcd", &[1, 2, 3], 1), ok(b"efgh", &[4, 5, 6], 2)];
         assert_eq!(section_walk(&spec, &c, NotePadding::Bytes8), want);
         assert_eq!(segment_walk(&spec, &c, NotePadding::Bytes8), want);
@@ -227,15 +251,102 @@ fn padding_unit_8_reads_the_next_note() {
             assert_eq!(section_walk(&spec, &c, NotePadding::Gabi), want);
         }
     }
-    // The unit table itself.
-    assert_eq!(NotePadding::Gabi.unit(Elf32), 4);
-    assert_eq!(NotePadding::Gabi.unit(Elf64), 8);
-    assert_eq!(NotePadding::Bytes4.unit(Elf64), 4);
-    assert_eq!(NotePadding::Bytes8.unit(Elf32), 8);
-    assert_eq!(NotePadding::default(), NotePadding::Bytes4);
-    // Measured on real x86-64 Linux files (A3): 4 bytes in both classes.
-    assert_eq!(NotePadding::default().unit(Elf32), 4);
-    assert_eq!(NotePadding::default().unit(Elf64), 4);
+    // The unit table itself: the fixed units and the class ignore the declared alignment.
+    for declared in [0, 1, 4, 8, 16] {
+        assert_eq!(NotePadding::Gabi.unit(Elf32, declared), 4);
+        assert_eq!(NotePadding::Gabi.unit(Elf64, declared), 8);
+        assert_eq!(NotePadding::Bytes4.unit(Elf64, declared), 4);
+        assert_eq!(NotePadding::Bytes8.unit(Elf32, declared), 8);
+    }
+    assert_eq!(NotePadding::default(), NotePadding::Declared);
+    for class in [Elf32, Elf64] {
+        assert_eq!(NotePadding::Declared.unit(class, 8), 8);
+        for declared in [0, 1, 2, 4, 7, 9, 16, u64::MAX] {
+            assert_eq!(NotePadding::Declared.unit(class, declared), 4, "{declared}");
+        }
+    }
+}
+
+#[test]
+fn unit_8_gnu_descriptor_is_at_16() {
+    for spec in all_specs() {
+        // Written out byte by byte: two notes named "GNU", 4 descriptor bytes each, 4 bytes of padding after each.
+        let mut c = Vec::new();
+        for (ty, d) in [(5u8, 0x11u8), (6, 0x22)] {
+            let words: [u8; 12] = if spec.data == 1 {
+                [4, 0, 0, 0, 4, 0, 0, 0, ty, 0, 0, 0]
+            } else {
+                [0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, ty]
+            };
+            c.extend_from_slice(&words);
+            c.extend_from_slice(b"GNU\0");
+            c.extend_from_slice(&[d; 4]);
+            c.extend_from_slice(&[0; 4]);
+        }
+        assert_eq!(c.len(), 48);
+        let mut built = Vec::new();
+        push_note(&spec, &mut built, 8, b"GNU", &[0x11; 4], 5);
+        push_note(&spec, &mut built, 8, b"GNU", &[0x22; 4], 6);
+        assert_eq!(built, c, "the builder agrees with the bytes written out");
+        let want = vec![ok(b"GNU", &[0x11; 4], 5), ok(b"GNU", &[0x22; 4], 6)];
+        for got in default_walks(&spec, &c, 8) {
+            assert_eq!(got, want);
+        }
+        assert_eq!(section_walk(&spec, &c, NotePadding::Bytes8), want);
+    }
+}
+
+#[test]
+fn name_of_12_and_descriptor_of_130_aligned_to_8() {
+    // namesz 12, descsz 0x82, alignment 8: the descriptor is at 24, ends at 154, and zeros fill up to 160.
+    for spec in all_specs() {
+        let desc: Vec<u8> = (1..=0x82).collect();
+        let mut c = vec![0; 12];
+        spec.put(&mut c, 0, 12, 4);
+        spec.put(&mut c, 4, 0x82, 4);
+        spec.put(&mut c, 8, 1, 4);
+        c.extend_from_slice(b"owner-of-11\0");
+        c.extend_from_slice(&desc);
+        c.extend_from_slice(&[0; 6]);
+        assert_eq!(c.len(), 160);
+        let want = vec![ok(b"owner-of-11", &desc, 1)];
+        for got in default_walks(&spec, &c, 8) {
+            assert_eq!(got, want);
+        }
+        // Declared 4: the note is read, and the 4 zero bytes after offset 156 are not a note.
+        for got in default_walks(&spec, &c, 4) {
+            assert_eq!(got.len(), 2);
+            assert_eq!(got[0], want[0]);
+            assert_eq!(
+                got[1],
+                Err(Error::Truncated {
+                    need: NOTE_HEADER_LEN,
+                    have: 4
+                })
+            );
+        }
+    }
+}
+
+#[test]
+fn default_padding_follows_the_declared_alignment() {
+    for spec in all_specs() {
+        for (align, unit) in [(0, 4), (1, 4), (4, 4), (8, 8), (16, 4)] {
+            let c = two_notes(&spec, unit);
+            let want = vec![ok(b"abcd", &[1, 2, 3], 1), ok(b"efgh", &[4, 5, 6], 2)];
+            for got in default_walks(&spec, &c, align) {
+                assert_eq!(got, want, "declared alignment {align}");
+            }
+        }
+        // Raw bytes declare nothing: the default is 4 in both classes.
+        let img = spec.build(&[], &[], DATA);
+        let elf = Elf::parse(&img).unwrap();
+        let c = two_notes(&spec, 4);
+        assert_eq!(
+            collect(elf.notes(&c, NotePadding::default())),
+            vec![ok(b"abcd", &[1, 2, 3], 1), ok(b"efgh", &[4, 5, 6], 2)]
+        );
+    }
 }
 
 #[test]
@@ -249,12 +360,12 @@ fn only_note_sections_and_segments_have_notes() {
     assert!(elf.segment_notes(&ph).unwrap().is_some());
     ph.p_type = 1;
     assert!(elf.segment_notes(&ph).unwrap().is_none());
-    // Default padding entry point agrees with the explicit gABI one.
+    // The default entry point agrees with the explicit declared-alignment one.
     ph.p_type = PT_NOTE;
     assert_eq!(
         collect(elf.segment_notes(&ph).unwrap().unwrap()),
         collect(
-            elf.segment_notes_with(&ph, NotePadding::Gabi)
+            elf.segment_notes_with(&ph, NotePadding::Declared)
                 .unwrap()
                 .unwrap()
         )
@@ -340,10 +451,11 @@ fn overlong_name_or_desc_stops_the_walk() {
         let mut c = good.clone();
         let at = c.len();
         push_note_raw(&spec, &mut c, unit, 4, 5, 2, b"abc\0", &[7; 4]);
-        c.truncate(at + 12 + 4 + 4);
+        c.truncate(at + 16 + 4);
         let got = section_walk(&spec, &c, NotePadding::Gabi);
         assert_eq!(got.len(), 2);
-        let want_off = at + 12 + unit.max(4);
+        // The note starts aligned, so 12 + 4 bytes of name put the descriptor at 16 for either unit.
+        let want_off = at + 16;
         assert_eq!(
             got[1],
             Err(Error::OutOfBounds {
@@ -393,8 +505,13 @@ fn walk_always_makes_progress() {
         let got = raw(&spec, &[0; 120], 4, u64::MAX);
         assert_eq!(got.len(), 10);
         assert!(got.iter().all(|r| *r == ok(b"", &[], 0)));
-        // With the 8-byte unit the empty notes still advance 12 bytes.
-        assert_eq!(raw(&spec, &[0; 120], 8, u64::MAX).len(), 10);
+        // With the 8-byte unit an empty note takes 16 bytes: 7 notes, then the 8 bytes left over are an error.
+        let got = raw(&spec, &[0; 120], 8, u64::MAX);
+        assert_eq!(got.len(), 8);
+        assert!(matches!(
+            got[7],
+            Err(Error::Truncated { need: 12, have: 8 })
+        ));
         // 13 bytes: one empty note, then one short tail error.
         let got = raw(&spec, &[0; 13], 4, u64::MAX);
         assert_eq!(got.len(), 2);

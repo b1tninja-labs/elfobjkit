@@ -23,12 +23,10 @@
 //! - N13: `DT_BIND_NOW` prints no value (the gABI says it is ignored).
 //! - N14: a GNU build-attribute owner (`GA...`) is printed decoded; only the `GA` prefix and kind byte are compared.
 //!
-//! Two disagreements are expected and asserted exactly:
+//! One disagreement is expected and asserted exactly:
 //!
 //! - D1: little-endian ELF64 MIPS lays `r_info` out differently from the generic `ELF64_R_SYM` of the gABI; `readelf`
 //!   rearranges it, the crate returns the generic reading.
-//! - D2: in an ELF64 note section aligned to 8 whose last descriptor needs 8-byte padding, the crate's default 4-byte
-//!   padding reports a truncated note header after the last note; `readelf`, which aligns offsets, ends cleanly.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -43,10 +41,9 @@ use elfobjkit::dynamic::{
     DF_BIND_NOW, DF_ORIGIN, DF_STATIC_TLS, DF_SYMBOLIC, DF_TEXTREL, DT_NEEDED, DT_NULL, DT_PLTREL,
     DT_REL, DT_RELA, DT_RPATH, DT_RUNPATH, DT_SONAME, DynamicEnd,
 };
-use elfobjkit::note::Note;
 use elfobjkit::shdr::{SHT_DYNSYM, SHT_NOTE, SHT_REL, SHT_RELA, SHT_SYMTAB, SectionHeader};
 use elfobjkit::symbol::{ShndxKind, SymbolTable};
-use elfobjkit::{Class, Data, Elf, Error};
+use elfobjkit::{Class, Data, Elf};
 
 /// `EM_MIPS`, from the gABI machine table.
 const EM_MIPS: u16 = 8;
@@ -1069,25 +1066,6 @@ fn dynamic(f: &mut File<'_>, elf: &Elf<'_>, l: &Listing) {
     }
 }
 
-/// D2: the section is aligned to 8, and the walk's last item is a truncated header over trailing zero bytes. The notes
-/// before it are still compared field by field.
-fn only_trailing_padding(
-    elf: &Elf<'_>,
-    sh: &SectionHeader,
-    items: &[Result<Note<'_>, Error>],
-) -> bool {
-    let Some(Err(Error::Truncated { have, .. })) = items.last() else {
-        return false;
-    };
-    let zeros = elf.section_bytes(sh).is_ok_and(|b| {
-        usize::try_from(*have)
-            .ok()
-            .and_then(|n| b.len().checked_sub(n))
-            .is_some_and(|at| b[at..].iter().all(|&x| x == 0))
-    });
-    sh.addralign == 8 && zeros
-}
-
 #[allow(clippy::too_many_lines)]
 fn notes(f: &mut File<'_>, elf: &Elf<'_>, l: &Listing) {
     const C: &str = "note";
@@ -1117,17 +1095,7 @@ fn notes(f: &mut File<'_>, elf: &Elf<'_>, l: &Listing) {
             .iter()
             .filter(|l| l.starts_with("  ") && !l.starts_with("   ") && l.contains('\t'))
             .collect();
-        let mut mine: Vec<_> = walk.collect();
-        if mine.len() == lines.len() + 1 && only_trailing_padding(elf, &sh, &mine) {
-            mine.pop();
-            f.t.expected.push(format!(
-                "D2 {} {sname}: sh_addralign 8, sh_size {:#x}; crate (4-byte padding) yields {} note(s) then Truncated, readelf {}",
-                f.path,
-                sh.size,
-                mine.len(),
-                lines.len()
-            ));
-        }
+        let mine: Vec<_> = walk.collect();
         f.eq(C, "count", mine.len(), lines.len());
         for (note, line) in mine.into_iter().zip(lines) {
             let note = match note {

@@ -91,6 +91,8 @@ struct FileResult {
     failures: Vec<String>,
     /// Things that must hold and did not.
     problems: Vec<String>,
+    /// Note sources the declared-alignment rule does not read exactly.
+    problems_notes: Vec<String>,
     /// One line for cross-checking against `readelf`: counts as this crate read them.
     summary: String,
 }
@@ -125,31 +127,66 @@ fn osabi_label(o: u8) -> String {
     }
 }
 
-/// A note walk done by hand over raw bytes, independent of the crate: the position after the last whole note read with
-/// padding unit `unit`, and whether a note's sizes ran past the end. `Some(exact)` says the walk ended exactly at the end.
-fn raw_note_walk(bytes: &[u8], msb: bool, unit: u64) -> bool {
+/// Where one note's name and descriptor lie in the walked bytes.
+struct HandNote {
+    name: std::ops::Range<usize>,
+    desc: std::ops::Range<usize>,
+}
+
+/// A note walk done by hand over raw bytes, independent of the crate, with offsets from the start of the bytes: the
+/// descriptor is at the next multiple of `unit` after the name, the next note at the next multiple after the
+/// descriptor. `Some` only when the walk ends exactly at the end of the bytes.
+fn raw_note_walk(bytes: &[u8], msb: bool, unit: u64) -> Option<Vec<HandNote>> {
     let rd = |o: usize| -> Option<u64> {
-        let a: [u8; 4] = bytes.get(o..o + 4)?.try_into().ok()?;
+        let a: [u8; 4] = bytes.get(o..o.checked_add(4)?)?.try_into().ok()?;
         Some(u64::from(if msb {
             u32::from_be_bytes(a)
         } else {
             u32::from_le_bytes(a)
         }))
     };
-    let pad = |n: u64| n.div_ceil(unit) * unit;
-    let mut pos = 0u64;
+    let up = |n: u64| n.div_ceil(unit) * unit;
+    let at = |n: u64| usize::try_from(n).ok();
     let len = bytes.len() as u64;
+    let mut pos = 0u64;
+    let mut notes = Vec::new();
     while pos < len {
-        let p = usize::try_from(pos).unwrap_or(usize::MAX);
-        let (Some(ns), Some(ds)) = (rd(p), rd(p.saturating_add(4))) else {
-            return false;
-        };
-        pos = pos.saturating_add(12 + pad(ns) + pad(ds));
+        let p = at(pos)?;
+        let (ns, ds) = (rd(p)?, rd(p.checked_add(4)?)?);
+        rd(p.checked_add(8)?)?;
+        let desc_at = up(pos + 12 + ns);
+        let end = desc_at + ds;
+        if end > len {
+            return None;
+        }
+        notes.push(HandNote {
+            name: at(pos + 12)?..at(pos + 12 + ns)?,
+            desc: at(desc_at)?..at(end)?,
+        });
+        pos = up(end);
     }
-    pos == len
+    (pos == len).then_some(notes)
 }
 
-/// The M3 readers over one file: notes (both padding readings, settled against a raw walk), symbols, relocations, the
+/// The unit a section or segment declares: 8 for an alignment of 8, else 4.
+const fn declared_unit(align: u64) -> u64 {
+    if align == 8 { 8 } else { 4 }
+}
+
+/// Whether the crate's default walk yields exactly the hand walk's notes, with the same name and descriptor bytes.
+fn same_notes(walk: elfobjkit::note::Notes<'_>, bytes: &[u8], hand: &[HandNote]) -> bool {
+    let got: Vec<_> = walk.take(hand.len() + 1).collect();
+    got.len() == hand.len()
+        && got.iter().zip(hand).all(|(g, h)| {
+            g.as_ref().is_ok_and(|n| {
+                let name = &bytes[h.name.clone()];
+                let name = name.strip_suffix(&[0]).unwrap_or(name);
+                n.name == name && n.desc == &bytes[h.desc.clone()]
+            })
+        })
+}
+
+/// The M3 readers over one file: notes (the default walk settled against a raw walk, the other units counted), symbols, relocations, the
 /// dynamic section and strings, and the hash table. Anything that errors is a failure, recorded with the file name.
 #[allow(clippy::too_many_lines)]
 fn analyze_m3(elf: &Elf<'_>, r: &mut FileResult) {
@@ -159,12 +196,13 @@ fn analyze_m3(elf: &Elf<'_>, r: &mut FileResult) {
         Class::Elf32 => "ELF32",
         Class::Elf64 => "ELF64",
     };
-    let mut note_sources: Vec<(String, Vec<u8>)> = Vec::new();
+    // What it is, the declared alignment, its bytes and the crate's default walk.
+    let mut note_sources = Vec::new();
     if let Ok(shs) = elf.section_headers() {
         for (i, sh) in (0u32..).zip(shs.iter()) {
             if sh.sh_type == elfobjkit::shdr::SHT_NOTE {
-                if let Ok(b) = elf.section_bytes(&sh) {
-                    note_sources.push((format!("section #{i}"), b.to_vec()));
+                if let (Ok(b), Ok(Some(n))) = (elf.section_bytes(&sh), elf.section_notes(&sh)) {
+                    note_sources.push((format!("section #{i}"), sh.addralign, b, n));
                 }
             }
             match elf.relocations(&sh) {
@@ -194,28 +232,41 @@ fn analyze_m3(elf: &Elf<'_>, r: &mut FileResult) {
     if let Ok(phs) = elf.program_headers() {
         for (i, ph) in (0u32..).zip(phs.iter()) {
             if ph.p_type == elfobjkit::phdr::PT_NOTE {
-                if let Ok(b) = elf.segment_bytes(&ph) {
-                    note_sources.push((format!("segment #{i}"), b.to_vec()));
+                if let (Ok(b), Ok(Some(n))) = (elf.segment_bytes(&ph), elf.segment_notes(&ph)) {
+                    note_sources.push((format!("segment #{i}"), ph.align, b, n));
                 }
             }
         }
     }
-    for (what, bytes) in &note_sources {
-        let e4 = raw_note_walk(bytes, msb, 4);
-        let e8 = raw_note_walk(bytes, msb, 8);
-        let label = match (e4, e8) {
-            (true, true) => "both",
-            (true, false) => "4 only",
-            (false, true) => "8 only",
-            (false, false) => "neither",
+    let by_class = if class == "ELF64" { 8 } else { 4 };
+    for (what, align, bytes, walk) in note_sources {
+        let mut count = |key: &str| r.item_keys.push((format!("note sources{key}"), 1));
+        count("");
+        count(&format!(" ({class}, declared alignment {align})"));
+        for (rule, unit) in [("by class", by_class), ("unit 4", 4), ("unit 8", 8)] {
+            if raw_note_walk(bytes, msb, unit).is_some() {
+                count(&format!(" consumed exactly: {rule}"));
+            }
+        }
+        let Some(hand) = raw_note_walk(bytes, msb, declared_unit(align)) else {
+            count(" NOT consumed exactly: declared alignment");
+            r.problems_notes.push(format!(
+                "{what} (alignment {align}): not consumed exactly by the hand walk"
+            ));
+            continue;
         };
-        r.item_keys.push((
-            format!("note padding ({class}): consumed exactly by {label}"),
-            1,
-        ));
-        let _ = what;
+        count(" consumed exactly: declared alignment");
+        r.item_keys
+            .push(("notes in note sources".into(), hand.len() as u64));
+        if !same_notes(walk, bytes, &hand) {
+            r.item_keys
+                .push(("note sources where the crate differs".into(), 1));
+            r.problems_notes.push(format!(
+                "{what} (alignment {align}): the crate's default walk differs from the hand walk"
+            ));
+        }
     }
-    // The crate's own walks, with the gABI padding and with each reading, count errors per reading.
+    // The crate's own section walks with each padding setting, counting errors per setting.
     let mut notes_seen = 0u64;
     let mut walk = |label: &str, padding: NotePadding, r: &mut FileResult| {
         let mut errors = 0u64;
@@ -238,11 +289,12 @@ fn analyze_m3(elf: &Elf<'_>, r: &mut FileResult) {
             ));
         }
     };
+    walk("declared", NotePadding::Declared, r);
     walk("gabi", NotePadding::Gabi, r);
     walk("4", NotePadding::Bytes4, r);
     walk("8", NotePadding::Bytes8, r);
     r.item_keys
-        .push(("notes read (all readings)".into(), notes_seen));
+        .push(("notes read (all settings)".into(), notes_seen));
 
     for (label, t) in [("symtab", elf.symtab()), ("dynsym", elf.dynsym())] {
         match t {
@@ -778,26 +830,51 @@ fn item_total(run: &Run, key: &str) -> u64 {
 fn note_padding_reading_consumes_real_sections_exactly() {
     let dir = gated_dir();
     let run = measured(&dir);
-    // The hand walk (independent of the crate) over every note section and segment: no ELF64 file in the measured
-    // directory needs 8-byte padding, which is what the gABI text says (A3); the crate's default reading (4 bytes) errs
-    // less than the gABI reading wherever the two differ.
-    let only8 = item_total(run, "note padding (ELF64): consumed exactly by 8 only");
-    let only4 = item_total(run, "note padding (ELF64): consumed exactly by 4 only");
-    let gabi = item_total(run, "note walk errors with padding gabi (ELF64)");
-    let four = item_total(run, "note walk errors with padding 4 (ELF64)");
-    eprintln!(
-        "ELF64 note sources: 4 only {only4}, 8 only {only8}; walk errors: gabi {gabi}, 4 {four}"
-    );
-    assert_eq!(
-        only8, 0,
-        "an ELF64 file needs 8-byte note padding: the default must be revisited"
-    );
-    if only4 > 0 {
-        assert!(
-            four < gabi,
-            "the 4-byte reading must err less than the gABI reading ({four} vs {gabi})"
-        );
+    // Every note section and segment: the hand walk (independent of the crate) with the declared alignment ends exactly
+    // at its end, and the crate's default walk yields the same notes (A3).
+    let total = item_total(run, "note sources");
+    for key in [
+        "note sources",
+        "note sources consumed exactly: declared alignment",
+        "note sources consumed exactly: by class",
+        "note sources consumed exactly: unit 4",
+        "note sources consumed exactly: unit 8",
+        "notes in note sources",
+    ] {
+        eprintln!("{key}: {}", item_total(run, key));
     }
+    for class in ["ELF32", "ELF64"] {
+        for align in [0, 1, 4, 8, 16] {
+            let n = item_total(
+                run,
+                &format!("note sources ({class}, declared alignment {align})"),
+            );
+            eprintln!("{class} declared alignment {align}: {n}");
+        }
+        for setting in ["declared", "gabi", "4", "8"] {
+            let key = format!("note walk errors with padding {setting} ({class})");
+            eprintln!("{key}: {}", item_total(run, &key));
+        }
+    }
+    assert!(
+        total > 0,
+        "no note section or segment: nothing was measured"
+    );
+    let bad: Vec<String> = run
+        .results
+        .iter()
+        .flat_map(|r| {
+            r.problems_notes
+                .iter()
+                .map(move |p| format!("{}: {p}", r.path))
+        })
+        .collect();
+    assert!(
+        bad.is_empty(),
+        "{} of {total} note sources not read by the declared-alignment rule:\n{}",
+        bad.len(),
+        bad.iter().take(50).cloned().collect::<Vec<_>>().join("\n")
+    );
 }
 
 #[test]

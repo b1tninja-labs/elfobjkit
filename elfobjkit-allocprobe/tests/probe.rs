@@ -214,8 +214,13 @@ fn free_readers(img: &[u8]) {
         }
     }
     for class in [Class::Elf32, Class::Elf64] {
-        for p in [NotePadding::Gabi, NotePadding::Bytes4, NotePadding::Bytes8] {
-            black_box(p.unit(class));
+        for p in [
+            NotePadding::Declared,
+            NotePadding::Gabi,
+            NotePadding::Bytes4,
+            NotePadding::Bytes8,
+        ] {
+            black_box(p.unit(class, 8));
         }
     }
 }
