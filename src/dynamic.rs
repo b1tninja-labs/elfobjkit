@@ -11,7 +11,7 @@ use crate::ident::{Class, Data};
 use crate::phdr::{PT_DYNAMIC, PT_LOAD, ProgramHeader};
 use crate::rd::{Rd, range};
 use crate::shdr::{SHT_DYNAMIC, SHT_HASH, SectionHeader};
-use crate::strtab::string_at;
+use crate::strtab::{lookup, terminated_len};
 
 /// `DT_NULL`: ends the array (E25).
 pub const DT_NULL: i64 = 0;
@@ -623,9 +623,11 @@ impl<'a> Elf<'a> {
     ///
     /// # Errors
     ///
-    /// The errors of [`Elf::dynamic_strtab`], then [`Error::BadStringIndex`] or [`Error::Unterminated`].
+    /// The errors of [`Elf::dynamic_strtab`], then [`Error::BadStringIndex`], [`Error::Unterminated`] or
+    /// [`Error::NameTooLong`].
     pub fn dynamic_string(&self, dynamic: &Dynamic<'a>, offset: u64) -> Result<&'a [u8], Error> {
-        string_at(self.dynamic_strtab(dynamic)?, offset)
+        let table = self.dynamic_strtab(dynamic)?;
+        lookup(table, table.len(), offset, self.limits.max_name_len)
     }
 
     /// The names of every `DT_NEEDED` entry in order. Each item is its own result: a bad entry does not stop the others.
@@ -633,12 +635,16 @@ impl<'a> Elf<'a> {
         &self,
         dynamic: &Dynamic<'a>,
     ) -> impl Iterator<Item = Result<&'a [u8], Error>> + use<'a> {
-        let table = self.dynamic_strtab(dynamic);
+        let table = self.dynamic_strtab(dynamic).map(|t| (t, terminated_len(t)));
+        let cap = self.limits.max_name_len;
         let dynamic = *dynamic;
         (0..dynamic.len())
             .filter_map(move |i| dynamic.get(i))
             .filter(|e| e.tag == DT_NEEDED)
-            .map(move |e| string_at(table.clone()?, e.value))
+            .map(move |e| {
+                let (table, end) = table.clone()?;
+                lookup(table, end, e.value, cap)
+            })
     }
 
     fn named(&self, dynamic: &Dynamic<'a>, tag: i64) -> Option<Result<&'a [u8], Error>> {

@@ -801,10 +801,13 @@ fn local_after_first_global_is_reported() {
                 }
             ]
         );
-        // Symbol 0 is the null symbol and is never judged by order, even with `sh_info` 0.
+        // Symbol 0 is the null symbol and is never judged by order, even with `sh_info` 0 (which is itself wrong).
         let mut img = Img::new(&[S::default(), global(1)]);
         img.info = 0;
-        assert_eq!(violations(&spec, &img), Vec::new());
+        assert_eq!(
+            violations(&spec, &img),
+            vec![Violation::SymbolInfoZero { section: 1 }]
+        );
         // A local exactly at `sh_info` is late; a non-local just below it is early.
         let mut img = Img::new(&[S::default(), local(1), local(1)]);
         img.info = 2;
