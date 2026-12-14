@@ -363,4 +363,34 @@ pub enum Violation {
         /// Bytes after the last whole entry.
         extra: u64,
     },
+    /// The program header table cannot be located, so no program header rule was checked;
+    /// [`crate::Elf::program_headers`] gives the reason.
+    ProgramHeaderTableUnreadable,
+    /// The section header table cannot be located, so no section rule was checked; [`crate::Elf::section_headers`]
+    /// gives the reason.
+    SectionHeaderTableUnreadable,
+    /// The section header table reads but the section-name table's index does not (`e_shstrndx`, or its escape, E6).
+    SectionNameTableUnreadable,
+    /// The file bytes of a section of non-zero size cannot be read, so nothing inside it was checked (E9).
+    SectionUnreadable {
+        /// The section.
+        section: u64,
+    },
+    /// The file bytes of a used (not `PT_NULL`) segment with a non-zero `p_filesz` cannot be read (E22).
+    SegmentUnreadable {
+        /// Program header index.
+        index: u64,
+    },
+    /// The dynamic array has more entries than `Limits::max_dynamic_entries`, so it was not walked.
+    DynamicAboveCap {
+        /// The cap.
+        cap: u64,
+    },
+    /// `e_shstrndx` names a section that is not `SHT_STRTAB`; names are still read from it (E17).
+    SectionNameTableNotStringTable {
+        /// The section.
+        section: u64,
+        /// Its `sh_type`.
+        sh_type: u32,
+    },
 }

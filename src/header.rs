@@ -8,10 +8,10 @@ use crate::rd::{Rd, check_table};
 
 const EHDR32: u16 = 52;
 const EHDR64: u16 = 64;
-const PHDR32: u16 = 32;
-const PHDR64: u16 = 56;
-const SHDR32: u16 = 40;
-const SHDR64: u16 = 64;
+pub(crate) const PHDR32: u16 = 32;
+pub(crate) const PHDR64: u16 = 56;
+pub(crate) const SHDR32: u16 = 40;
+pub(crate) const SHDR64: u16 = 64;
 /// `SHN_LORESERVE`: a section count or name index at or above this is carried by the escapes of E6.
 const SHN_LORESERVE: u64 = 0xff00;
 /// `SHN_XINDEX`: the `e_shstrndx` escape.
@@ -184,7 +184,8 @@ impl Header {
     /// # Errors
     ///
     /// [`Error::TooMany`] above `limits.max_program_headers`, [`Error::EntrySize`] when `e_phentsize` is smaller than
-    /// a program header of the class, [`Error::OutOfBounds`] when the table leaves `bytes`.
+    /// a program header of the class, [`Error::OutOfBounds`] when the last structure of the table ends past `bytes`
+    /// (the padding that a larger `e_phentsize` puts after it need not be there).
     pub fn program_table(&self, bytes: &[u8], limits: &Limits) -> Result<Option<Table>, Error> {
         if self.phoff == 0 || self.phnum == 0 {
             return Ok(None);
@@ -208,10 +209,10 @@ impl Header {
                 need: u64::from(need),
             });
         }
-        check_table(
+        check_entries(
             "program header table",
             self.phoff,
-            u64::from(self.phentsize),
+            (self.phentsize, need),
             count,
             bytes.len(),
         )?;
@@ -273,7 +274,8 @@ impl Header {
     /// # Errors
     ///
     /// [`Error::TooMany`] above `limits.max_sections`, [`Error::EntrySize`] when `e_shentsize` is smaller than a
-    /// section header of the class, [`Error::OutOfBounds`] when the table (or header 0, for the escape) leaves `bytes`.
+    /// section header of the class, [`Error::OutOfBounds`] when the last structure of the table (or header 0, for the
+    /// escape) ends past `bytes`; the padding that a larger `e_shentsize` puts after it need not be there.
     pub fn section_table(&self, bytes: &[u8], limits: &Limits) -> Result<Option<Table>, Error> {
         if self.shoff == 0 {
             return Ok(None);
@@ -304,10 +306,10 @@ impl Header {
                 need: u64::from(need),
             });
         }
-        check_table(
+        check_entries(
             "section header table",
             self.shoff,
-            u64::from(self.shentsize),
+            (self.shentsize, need),
             count,
             bytes.len(),
         )?;
@@ -353,6 +355,21 @@ impl Header {
         }
         Ok(Some(index))
     }
+}
+
+/// Checks that `count` (at least 1) entries `entsize` apart, the last one `need` bytes long, lie inside the buffer.
+fn check_entries(
+    what: &'static str,
+    offset: u64,
+    (entsize, need): (u16, u16),
+    count: u64,
+    file_len: usize,
+) -> Result<(), Error> {
+    let len = u64::from(entsize)
+        .checked_mul(count.saturating_sub(1))
+        .and_then(|l| l.checked_add(u64::from(need)))
+        .unwrap_or(u64::MAX);
+    check_table(what, offset, len, 1, file_len)
 }
 
 /// The name of an `e_machine` value for the subset this crate names (E4, X1 to X3); other values are kept raw.

@@ -2,10 +2,9 @@
 //!
 //! A note is three words (`namesz`, `descsz`, `type`), then the name and the descriptor, each padded. The three header words
 //! are read as 4-byte words in the file's byte order in both classes (the gABI figure draws them as single words;
-//! `docs/sources.md` A3). What is **unverified** is the padding unit of the name and the descriptor: the gABI text says 4
-//! bytes in an ELF32 object and 8 in an ELF64 one, and whether real ELF64 files do that is not settled here. The unit is
-//! therefore a setting ([`NotePadding`]), and nothing in this module claims which reading real files follow. The
-//! descriptor is returned raw and never interpreted; the Linux and GNU note types are not in the corpus.
+//! `docs/sources.md` A3). The padding unit of the name and the descriptor is a setting ([`NotePadding`]): the gABI text
+//! says 4 bytes in an ELF32 object and 8 in an ELF64 one, and the default is 4 bytes in both (`docs/sources.md`, "Real
+//! files"). The descriptor is returned raw and never interpreted; the Linux and GNU note types are not in the corpus.
 
 use crate::elf::Elf;
 use crate::error::Error;
@@ -157,7 +156,8 @@ impl<'a> Iterator for Notes<'a> {
         let Some(desc_at) = self.pad(namesz).and_then(|p| name_at.checked_add(p)) else {
             return Some(self.fail(self.oob("note name", name_at, namesz)));
         };
-        let Some(desc) = self.slice(desc_at, descsz) else {
+        // An empty descriptor needs no name padding: the last note may end right after its name.
+        let Some(desc) = self.slice(desc_at.min(total), descsz) else {
             return Some(self.fail(self.oob("note descriptor", desc_at, descsz)));
         };
         // The padding after the descriptor may run past the end (the last note may be unpadded); only bytes the walk
@@ -192,7 +192,8 @@ impl<'a> Elf<'a> {
         )
     }
 
-    /// The notes of a `SHT_NOTE` section with the gABI padding; `None` for other sections (E23).
+    /// The notes of a `SHT_NOTE` section with the default padding (4 bytes in both classes, see [`NotePadding`]);
+    /// `None` for other sections (E23).
     ///
     /// # Errors
     ///
@@ -217,7 +218,8 @@ impl<'a> Elf<'a> {
         Ok(Some(self.notes(self.section_bytes(sh)?, padding)))
     }
 
-    /// The notes of a `PT_NOTE` segment with the gABI padding; `None` for other segments (E23).
+    /// The notes of a `PT_NOTE` segment with the default padding (4 bytes in both classes, see [`NotePadding`]);
+    /// `None` for other segments (E23).
     ///
     /// # Errors
     ///

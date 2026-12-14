@@ -1,7 +1,7 @@
 //! Program headers (E22). Offsets are the derived ones of `docs/sources.md` E2; fields are widened to `u64`.
 
 use crate::error::Error;
-use crate::header::Table;
+use crate::header::{PHDR32, PHDR64, Table};
 use crate::ident::{Class, Data};
 use crate::rd::Rd;
 
@@ -200,9 +200,14 @@ impl<'a> ProgramHeaders<'a> {
             .offset
             .checked_add(index.checked_mul(u64::from(t.entsize))?)?;
         let start = usize::try_from(start).ok()?;
+        // Only the structure is read: a larger entry size's padding may be absent after the last one.
+        let size = match self.class {
+            Class::Elf32 => PHDR32,
+            Class::Elf64 => PHDR64,
+        };
         let entry = self
             .bytes
-            .get(start..start.checked_add(usize::from(t.entsize))?)?;
+            .get(start..start.checked_add(usize::from(size))?)?;
         ProgramHeader::read(entry, self.class, self.data).ok()
     }
 

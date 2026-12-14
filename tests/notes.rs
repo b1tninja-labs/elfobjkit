@@ -483,3 +483,20 @@ fn an_error_ends_the_walk_and_unit_zero_means_four() {
     assert_eq!(zero, four);
     assert_eq!(four.len(), 2);
 }
+
+/// A last note with a name and no descriptor may end right after the name, without its padding; a descriptor that is
+/// announced and absent is still an error.
+#[test]
+fn unpadded_name_only_last_note_is_read() {
+    for spec in all_specs() {
+        let mut bytes = Vec::new();
+        push_note_raw(&spec, &mut bytes, 1, 2, 0, 1, b"a\0", b"");
+        assert_eq!(bytes.len(), 14);
+        for unit in [4, 8] {
+            assert_eq!(raw(&spec, &bytes, unit, 8), vec![ok(b"a", b"", 1)]);
+        }
+        let mut bytes = Vec::new();
+        push_note_raw(&spec, &mut bytes, 1, 2, 1, 1, b"a\0", b"");
+        assert!(raw(&spec, &bytes, 4, 8)[0].is_err());
+    }
+}
