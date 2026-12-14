@@ -84,7 +84,7 @@ text implies and does not print.
 | E20 | Symbol values: in relocatable files a section offset (or alignment for COMMON); in executables and shared objects a virtual address. SHN_ABS is absolute, SHN_COMMON is only legal in relocatable files | lines 1608 to 1655 | read |
 | E21 | Relocation entry shapes (Rel, Rela per class, E2); `r_info` splits: ELF32 symbol = `i >> 8`, type = `i & 0xff`; ELF64 symbol = `i >> 32`, type = `i & 0xffffffff`; in a relocatable file `r_offset` is a section offset, in an executable or shared object a virtual address; the section's link is the symbol table and info the section modified; symbol index 0 means symbol value 0; relocation **types are processor-specific** and are not in the gABI | lines 1663 to 1757 | read |
 | E22 | Program header: members per E2. Types: NULL 0, LOAD 1, DYNAMIC 2, INTERP 3, NOTE 4, SHLIB 5 (reserved, not ABI-conforming), PHDR 6, TLS 7, OS 0x60000000 to 0x6fffffff, processor 0x70000000 to 0x7fffffff. Rules: `p_filesz` not larger than `p_memsz` for LOAD; LOAD entries ascending by `p_vaddr`; INTERP at most once and before any LOAD; PHDR at most once and before any LOAD and only if the table is in the image; `p_align` 0 or 1 means none, else a power of two with `p_vaddr` congruent to `p_offset` modulo it; flags PF_X 0x1, PF_W 0x2, PF_R 0x4, MASKOS 0x0ff00000, MASKPROC 0xf0000000. `p_paddr` is unspecified for System V. The interpreter is a NUL-terminated path | lines 1787 to 1920, 1930 to 1971, 2100 to 2108 | read |
-| E23 | Note information, in sections of type `SHT_NOTE` and segments of type `PT_NOTE`: each entry is `namesz`, `descsz`, `type`, `name`, `desc`; name and descriptor are padded to the word size (the text says each entry is an array of **8-byte words in a 64-bit object and 4-byte words in a 32-bit object**, padding not counted in the sizes); `namesz` 0 means no name; types are non-negative and owner-specific; a program must recognise name and type together; the ABI defines no descriptor meanings. The gABI figure draws the three header fields as single words | lines 2012 to 2058 | read; **unverified against real files** (A3, `note.padding`) |
+| E23 | Note information, in sections of type `SHT_NOTE` and segments of type `PT_NOTE`: each entry is `namesz`, `descsz`, `type`, `name`, `desc`; padding aligns the descriptor and the next entry (the text speaks of 8-byte words in ELF64 and 4-byte in ELF32; A3); `namesz` 0 means no name; a program must recognise name and type together; the ABI defines no descriptor meanings | lines 2012 to 2058 | read; measured (A3) |
 | E24 | `PT_TLS`: `p_offset`/`p_vaddr`/`p_filesz` describe the TLS initialisation image, `p_memsz` the template, `p_flags` PF_R, `p_align` the alignment; the template is the sections with `SHF_TLS` | lines 2060 to 2074 | read; not interpreted beyond the fields |
 | E25 | Dynamic section: entries are a signed tag and a value that is either an integer (`d_val`) or an address (`d_ptr`) (E2 sizes); the array ends with `DT_NULL`; except `DT_NULL` and the relative order of `DT_NEEDED`, order is free. Tags: NULL 0, NEEDED 1, PLTRELSZ 2, PLTGOT 3, HASH 4, STRTAB 5, SYMTAB 6, RELA 7, RELASZ 8, RELAENT 9, STRSZ 10, SYMENT 11, INIT 12, FINI 13, SONAME 14, RPATH 15, SYMBOLIC 16, REL 17, RELSZ 18, RELENT 19, PLTREL 20, DEBUG 21, TEXTREL 22, JMPREL 23, BIND_NOW 24, INIT_ARRAY 25, FINI_ARRAY 26, INIT_ARRAYSZ 27, FINI_ARRAYSZ 28, RUNPATH 29, FLAGS 30, ENCODING 32 **and** PREINIT_ARRAY 32 (the table prints both), PREINIT_ARRAYSZ 33, SYMTAB_SHNDX 34, LOOS 0x6000000D, HIOS 0x6ffff000, LOPROC 0x70000000, HIPROC 0x7fffffff. Kind rule: outside tags below `DT_ENCODING` and the range from `DT_HIOS` to `DT_LOPROC`, an even tag uses `d_ptr` and an odd tag uses `d_val` or nothing. **Addresses are virtual**: the file holds no relocations to correct them. `DT_NEEDED`, `DT_SONAME`, `DT_RPATH`, `DT_RUNPATH` values are offsets into the table at `DT_STRTAB`; `DT_STRSZ` is its size. DT_FLAGS: ORIGIN 0x1, SYMBOLIC 0x2, TEXTREL 0x4, BIND_NOW 0x8, STATIC_TLS 0x10. RPATH is level 2 and superseded by RUNPATH; RUNPATH wins when both exist | lines 2154 to 2432, 2472 to 2484 | read; conflict A2 |
 | E26 | SysV hash table: `nbucket`, `nchain`, then `bucket[nbucket]`, `chain[nchain]`, all 4-byte words in both classes; `nchain` should equal the symbol count; lookup is `bucket[h % nbucket]` then `chain` links until the name matches or `STN_UNDEF`. The hash function `elf_hash` is given in C (4-bit shift, `0xf0000000` fold) | lines 2516 to 2552 | read. Known-value vectors for the function are **not in the text** |
@@ -111,10 +111,9 @@ text implies and does not print.
   ("values greater than or equal to `DT_ENCODING` and less than `DT_LOOS`" follow the even/odd rule), so the same number
   is both the range's start and a real tag. The crate keeps tag 32 as `PREINIT_ARRAY`; the range rule starts there. Both
   `DT_PREINIT_ARRAY` and `DT_PREINIT_ARRAYSZ` (33) are even/odd consistent.
-- **A3, note padding.** E23 says 8-byte words in an ELF64 note, but its figure draws the three header fields as single
-  words and the worked example is laid out in four byte columns (+0 to +3). **Whether real ELF64 files pad names and descriptors to 4 or to 8
-  bytes is not settled by the text.** The crate makes the unit a setting and `measure.notes` decides the default from real
-  files; no number from memory is recorded here.
+- **A3, note padding.** E23 says an ELF64 note is made of 8-byte words, but its figure draws the three header fields as single words.
+  The text's own reason for padding is that the descriptor and the next entry be aligned, so offsets are aligned, not the two sizes.
+  Real files were measured ("Real files"): the unit follows the declared alignment, not the class.
 - **A4, no escape for `e_phnum`.** The text defines an escape for the section count and the name index (E6) but none for
   the program-header count, and the `e_phnum` field is 16 bits. Whether a convention exists for more than 65,535 segments
   is **not found** in this corpus; the crate does not handle one and a real file that needs it would show up in M4.
@@ -145,7 +144,7 @@ text implies and does not print.
 
 - Every derived offset and structure size in E2 until `measure.wsl` compares `e_ehsize`, `e_phentsize` and `e_shentsize`
   and the section entry sizes of real files with them.
-- The note padding unit (A3).
+- The note header word size in ELF64 is taken as 4 bytes (it fits every measured file, A3).
 - That a real file never needs a program-header-count escape (A4).
 - That the gABI's "sections do not overlap" holds in real linked files (A6).
 - Trademark status of the name (not checked; `PLAN.md` records what was checked).
@@ -192,12 +191,16 @@ What the files settled:
   harness fails when a derived size is changed (`measure.wsl` mutation). The program, section, `LOAD` and `NOTE` counts the crate reads
   agreed with `readelf` for every file in `/usr/bin` and every file listed in `/usr/lib` by the subagent (fields beyond the counts were not
   cross-checked).
-- **A3, note padding: the gABI text is not what real files do.** A hand walk independent of the crate, over every `SHT_NOTE` section and
-  `PT_NOTE` segment: ELF32 (38 sources) 4-only; ELF64 14,803 sources 4-only, 19 consumed by both, 44 by neither, **none by 8 only**; the
-  gABI reading (8-byte padding in ELF64) erred on 8,847 walks where 4-byte padding erred on 22. The default is now 4 bytes in both classes;
-  `NotePadding::Gabi` keeps the text's reading. The 44 "neither" sources and the 22 walk errors are **unexplained**: they may be
-  hand-assembled or non-Linux notes (Go, guile and clang test data are in the tree) and were not examined file by file. Only x86-64 Linux
-  ELF64, a few big-endian files and ARM32 objects were seen, so other ELF64 systems are unmeasured.
+- **A3, note padding: real files follow the gABI's alignment; an earlier claim here that they did not was wrong.** The first measurement
+  padded `namesz` and `descsz` separately, in the crate and in the "independent" hand walk alike, so it could not see the error. Offsets
+  are counted from the start of the section or segment: the descriptor at `12 + namesz` rounded up to the unit, the next note after the
+  descriptor rounded up again, so with unit 8 a "GNU" descriptor is at 16. The unit is the declared alignment (8 when `sh_addralign` or
+  `p_align` is 8, else 4), not the file class. Over 5,771 ELF files under the Arch WSL `/usr`, that rule consumes all 24,739 note
+  sources (26,978 notes); always 4 consumes 24,695, by class 13,919, always 8 13,885. One distribution, mostly x86-64, 38 ELF32 sources.
+- **Field values against GNU `readelf` 2.47** (`tests/readelf.rs`): 1,034 files (513 linked, 521 relocatable) and about 14.4 million
+  values. The one disagreement left is little-endian ELF64 MIPS `r_info` (31 entries of one object, `ROADMAP.md` D10). Not compared:
+  RELR sections (not read), note descriptor contents, group members, hash tables, `violations()`. This replaces the sentence above that
+  only counts were cross-checked.
 - **Violations, none in any linked file.** Only three kinds occur, all in non-toolchain objects: 344 guile `.go` files (OS ABI 255, machine
   0; an unnamed section at offset 0 covers the ELF header and program header table, the symbol table's first entry is not null and a
   local symbol follows a global one; `readelf` shows the same layout) and 2 Go test files whose dynamic array has no `DT_NULL`.
@@ -280,7 +283,7 @@ still only as checked as the gABI's field order allows (`measure.wsl` confirms t
 
 ### Build notes: notes
 
-- The three header words (namesz, descsz, type) are read as 4-byte words in the file's byte order in both classes: the gABI figure draws them as single words, while the text says ELF64 entries are arrays of 8-byte words (E23, A3). Whether an ELF64 header is 12 or 24 bytes in real files is unverified.
+- The three header words (namesz, descsz, type) are read as 4-byte words in the file's byte order in both classes (E23, A3); this fits every measured file.
 - The padding unit is a setting of the walk (NotePadding). Default `Gabi` follows the text of E23: 4 for ELF32, 8 for ELF64. Which unit real ELF64 files use is NOT claimed (A3, measure.notes).
 - Padding is counted from the start of the name and from the start of the descriptor (each size rounded up to the unit), not as alignment of the note start or of the descriptor address. A third reading (absolute alignment, which with a 12-byte header and unit 8 would give name padding of 4 mod 8) is another possibility the gABI text does not exclude; not implemented, unverified.
 - The name is the first namesz bytes with one trailing NUL removed if present; namesz 0 gives an empty name; a name without NUL is returned raw. The descriptor is exactly descsz bytes, never interpreted (Linux/GNU note layouts are not in the corpus, X5).
@@ -328,3 +331,16 @@ still only as checked as the gABI's field order allows (`measure.wsl` confirms t
   exceeds 32 bits (e.g. h = 0x0fffffff, c = 0xff), which short ordinary names never reach. Unverified against real files.
   Test vectors are hand-evaluated in the test comments ("", a, ab, abc, abcdefg, abcdefgh, NUL stop, z, zz) and were
   cross-checked by running the printed C function in a scratch script.
+
+## Build notes (review round, 2026-12-13)
+
+- Two further caps are this crate's. `MAX_NAME_LEN` (65,536 bytes without the NUL; `Limits::max_name_len`) bounds the search for a
+  string's NUL, and a longer name is `Error::NameTooLong`; the longest symbol name seen under `/usr/lib` and `/usr/bin` of an Arch
+  Linux system was 1,995 bytes. The last NUL of a string table is found once, so a lookup past it fails without a search.
+  `MAX_SCANNED_SYMBOLS` (16,777,216; `Limits::max_scanned_symbols`) bounds the entries `symbol_violations` reads over all symbol
+  tables together, because any number of section headers may cover the same bytes; passing it is `Violation::SymbolScanLimit`.
+- `Elf::symbol_table(i)` still searches the section table for the extended-index link on each call, so a caller that loops over every
+  table pays quadratic time on a crafted file.
+- Allocation: the probe's bounds are 1,024 bytes for readers that return no violations, and 4,096 + 48 bytes per input byte for the
+  `Vec<Violation>` readers; the worst measured is 18.7 bytes per input byte.
+

@@ -376,10 +376,22 @@ fn truncation_and_bitflip_sweep_never_panics() {
     }
 }
 
+/// The allocation half of `hostile.alloc` is measured in `elfobjkit-allocprobe/`, which needs a counting allocator and so
+/// `unsafe`. Here: the same crafted counts give an error.
 #[test]
-#[ignore = "hostile.alloc: not built (ROADMAP.md)"]
 fn crafted_counts_and_lengths_error_without_allocating() {
-    unimplemented!("hostile.alloc");
+    for base in [Spec::elf32(), Spec::elf64()] {
+        let mut s = base.clone();
+        (s.phoff, s.phnum, s.shoff, s.shnum) = (64, 0xffff, 64, 0);
+        let mut img = s.image(64 + usize::from(s.shentsize));
+        s.put_shdr0(&mut img, u64::from(u32::MAX), 0);
+        let h = Header::parse(&img).unwrap();
+        assert!(h.program_table(&img, &Limits::default()).is_err());
+        assert!(matches!(
+            h.section_table(&img, &Limits::default()),
+            Err(Error::TooMany { .. })
+        ));
+    }
 }
 
 /// Runs the M3 readers over every section and segment of `elf`; none may panic, and every walk is bounded.
