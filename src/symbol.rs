@@ -6,7 +6,9 @@ use crate::error::{Error, Violation};
 use crate::ident::{Class, Data};
 use crate::rd::Rd;
 use crate::shdr::{SHT_DYNSYM, SHT_SYMTAB, SHT_SYMTAB_SHNDX, SectionHeader, SectionHeaders};
-use crate::strtab::StringTable;
+use crate::strtab::{lookup, terminated_len};
+use std::collections::BTreeMap;
+use std::sync::OnceLock;
 
 /// `STB_LOCAL`.
 pub const STB_LOCAL: u8 = 0;
@@ -271,7 +273,10 @@ pub struct SymbolTable<'a> {
     bytes: &'a [u8],
     class: Class,
     data: Data,
-    strtab: Result<StringTable<'a>, Error>,
+    strtab: Result<&'a [u8], Error>,
+    /// `terminated_len` of the string table, found at the first name lookup and kept.
+    strtab_end: OnceLock<usize>,
+    max_name_len: u64,
     shndx: Result<Option<(u64, &'a [u8])>, Error>,
 }
 
@@ -338,12 +343,15 @@ impl<'a> SymbolTable<'a> {
     /// # Errors
     ///
     /// [`Error::MissingSection`] when `sh_link` names no section, [`Error::NotStringTable`] when it is not a
-    /// `SHT_STRTAB`, [`Error::OutOfBounds`] for its bytes, and [`Error::BadStringIndex`] or [`Error::Unterminated`].
+    /// `SHT_STRTAB`, [`Error::OutOfBounds`] for its bytes, and [`Error::BadStringIndex`], [`Error::Unterminated`] or
+    /// [`Error::NameTooLong`].
     pub fn name(&self, sym: &Symbol) -> Result<Option<&'a [u8]>, Error> {
         if sym.name == 0 {
             return Ok(None);
         }
-        self.strtab.clone()?.get(u64::from(sym.name)).map(Some)
+        let table = self.strtab.clone()?;
+        let end = *self.strtab_end.get_or_init(|| terminated_len(table));
+        lookup(table, end, u64::from(sym.name), self.max_name_len).map(Some)
     }
 
     /// The section `sym`, the entry at `index`, is defined in. The escape `SHN_XINDEX` reads the matching word of the
@@ -379,6 +387,11 @@ impl<'a> SymbolTable<'a> {
     /// so the result is a handful of values whatever the file holds.
     #[must_use]
     pub fn violations(&self) -> Vec<Violation> {
+        self.violations_scanning(self.len())
+    }
+
+    /// [`SymbolTable::violations`], with the per-entry rules applied to the first `entries` symbols only.
+    fn violations_scanning(&self, entries: u64) -> Vec<Violation> {
         let section = self.section;
         let mut v = Vec::new();
         let expected = self.entry_size();
@@ -400,6 +413,9 @@ impl<'a> SymbolTable<'a> {
         }
         let count = self.len();
         let info = u64::from(self.header.info);
+        if info == 0 && count != 0 {
+            v.push(Violation::SymbolInfoZero { section });
+        }
         if info > count {
             v.push(Violation::SymbolInfoBeyondTable {
                 section,
@@ -409,7 +425,8 @@ impl<'a> SymbolTable<'a> {
         let (mut local_late, mut nonlocal_early) = (false, false);
         let words = self.shndx.as_ref().ok().and_then(Option::as_ref);
         let mut word_bad = false;
-        for (i, s) in (0u64..).zip(self.iter()) {
+        let scanned = (0..count.min(entries)).map_while(|i| self.get(i));
+        for (i, s) in (0u64..).zip(scanned) {
             if i != 0 {
                 if i >= info && s.bind() == STB_LOCAL && !local_late {
                     local_late = true;
@@ -483,17 +500,27 @@ impl<'a> Elf<'a> {
                 sh_type: header.sh_type,
             });
         }
+        let shndx = self
+            .sections_of_type(SHT_SYMTAB_SHNDX)?
+            .find(|(_, sh)| u64::from(sh.link) == index);
+        self.table_from(index, header, shndx)
+    }
+
+    /// [`Elf::symbol_table`] once the header is read and the `SHT_SYMTAB_SHNDX` section linked to it is found.
+    fn table_from(
+        &self,
+        index: u64,
+        header: SectionHeader,
+        shndx: Option<(u64, SectionHeader)>,
+    ) -> Result<SymbolTable<'a>, Error> {
         let bytes = self.section_bytes(&header)?;
         let strtab = match self.linked_section(&header) {
-            Some(link) => self.string_table_at(u64::from(link)),
+            Some(link) => self.string_table_bytes(u64::from(link)),
             None => Err(Error::MissingSection {
                 what: "symbol string table",
             }),
         };
-        let shndx = match self
-            .sections_of_type(SHT_SYMTAB_SHNDX)?
-            .find(|(_, sh)| u64::from(sh.link) == index)
-        {
+        let shndx = match shndx {
             Some((i, sh)) => self.section_bytes(&sh).map(|b| Some((i, b))),
             None => Ok(None),
         };
@@ -504,6 +531,8 @@ impl<'a> Elf<'a> {
             class: self.header.ident.class,
             data: self.header.ident.data,
             strtab,
+            strtab_end: OnceLock::new(),
+            max_name_len: self.limits.max_name_len,
             shndx,
         })
     }
@@ -534,18 +563,38 @@ impl<'a> Elf<'a> {
         }
     }
 
-    /// The violations of every `SHT_SYMTAB` and `SHT_DYNSYM` section that can be read.
+    /// The violations of every `SHT_SYMTAB` and `SHT_DYNSYM` section that can be read. The per-entry rules read at most
+    /// `Limits::max_scanned_symbols` entries over all the tables together; passing that is reported
+    /// ([`Violation::SymbolScanLimit`]).
     #[must_use]
     pub fn symbol_violations(&self) -> Vec<Violation> {
         let mut v = Vec::new();
+        let Ok(shs) = self.section_headers() else {
+            return v;
+        };
+        // The first `SHT_SYMTAB_SHNDX` section naming each table, gathered once rather than searched per table.
+        let mut shndx = BTreeMap::new();
+        for (i, sh) in (0u64..).zip(shs.iter()) {
+            if sh.sh_type == SHT_SYMTAB_SHNDX {
+                shndx.entry(u64::from(sh.link)).or_insert((i, sh));
+            }
+        }
+        let cap = self.limits.max_scanned_symbols;
+        let (mut left, mut reported) = (cap, false);
         for ty in [SHT_SYMTAB, SHT_DYNSYM] {
-            let Ok(secs) = self.sections_of_type(ty) else {
-                continue;
-            };
-            for (i, _) in secs {
-                if let Ok(t) = self.symbol_table(i) {
-                    v.extend(t.violations());
+            for (i, sh) in (0u64..).zip(shs.iter()) {
+                if sh.sh_type != ty {
+                    continue;
                 }
+                let Ok(t) = self.table_from(i, sh, shndx.get(&i).copied()) else {
+                    continue;
+                };
+                v.extend(t.violations_scanning(left));
+                if t.len() > left && !reported {
+                    reported = true;
+                    v.push(Violation::SymbolScanLimit { section: i, cap });
+                }
+                left = left.saturating_sub(t.len());
             }
         }
         v

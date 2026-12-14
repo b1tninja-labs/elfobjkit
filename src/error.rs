@@ -108,6 +108,13 @@ pub enum Error {
         /// The length in bytes.
         len: u64,
     },
+    /// A string-table name is longer than `Limits::max_name_len`.
+    NameTooLong {
+        /// The index of the name in its table.
+        index: u64,
+        /// The cap, in bytes without the NUL.
+        cap: u64,
+    },
 }
 
 impl fmt::Display for Error {
@@ -174,6 +181,12 @@ impl fmt::Display for Error {
                 write!(
                     f,
                     "{what} at virtual address {addr:#x} length {len} is in no load segment"
+                )
+            }
+            Self::NameTooLong { index, cap } => {
+                write!(
+                    f,
+                    "name at string index {index} is longer than the cap {cap}"
                 )
             }
         }
@@ -392,5 +405,19 @@ pub enum Violation {
         section: u64,
         /// Its `sh_type`.
         sh_type: u32,
+    },
+    /// A symbol table with at least one entry has `sh_info` 0, although symbol 0 is local and `sh_info` is the index of
+    /// the first non-local symbol (E13, E18).
+    SymbolInfoZero {
+        /// The section.
+        section: u64,
+    },
+    /// Not a rule of the gABI: the symbol entries of all tables together passed `Limits::max_scanned_symbols`, so the
+    /// per-entry rules were not checked from some entry of this table on, nor for the tables after it. Reported once.
+    SymbolScanLimit {
+        /// The first table not wholly scanned.
+        section: u64,
+        /// The cap.
+        cap: u64,
     },
 }

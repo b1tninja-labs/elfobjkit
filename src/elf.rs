@@ -9,7 +9,8 @@ use crate::rd::{Rd, range};
 use crate::shdr::{
     SHF_COMPRESSED, SHT_GROUP, SHT_NOBITS, SHT_NULL, SHT_STRTAB, SectionHeader, SectionHeaders,
 };
-use crate::strtab::string_at;
+use crate::strtab::{lookup, terminated_len};
+use std::sync::OnceLock;
 
 /// A parsed compression header and the compressed bytes that follow it (E14). Nothing is decompressed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,6 +95,8 @@ pub struct Elf<'a> {
     program: Result<Option<Table>, Error>,
     sections: Result<Option<Table>, Error>,
     names: Result<Option<u32>, Error>,
+    /// `terminated_len` of the section name table, found at the first name lookup and kept.
+    names_end: OnceLock<usize>,
 }
 
 impl<'a> Elf<'a> {
@@ -120,6 +123,7 @@ impl<'a> Elf<'a> {
             names: header.section_names_index(bytes, limits),
             header,
             limits: *limits,
+            names_end: OnceLock::new(),
         })
     }
 
@@ -213,7 +217,7 @@ impl<'a> Elf<'a> {
     /// # Errors
     ///
     /// The errors of locating the tables and names, of reading the name table's bytes, and
-    /// [`Error::BadStringIndex`] or [`Error::Unterminated`] for the string itself.
+    /// [`Error::BadStringIndex`], [`Error::Unterminated`] or [`Error::NameTooLong`] for the string itself.
     pub fn section_name(&self, sh: &SectionHeader) -> Result<Option<&'a [u8]>, Error> {
         let Some(idx) = self.names.clone()? else {
             return Ok(None);
@@ -225,7 +229,8 @@ impl<'a> Elf<'a> {
             count: sections.len(),
         })?;
         let table = self.section_bytes(&strtab)?;
-        string_at(table, u64::from(sh.name)).map(Some)
+        let end = *self.names_end.get_or_init(|| terminated_len(table));
+        lookup(table, end, u64::from(sh.name), self.limits.max_name_len).map(Some)
     }
 
     /// The linked section's index for `sh` (E13): `Some` only when its type says `sh_link` is a section index, the value

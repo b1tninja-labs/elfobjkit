@@ -407,6 +407,8 @@ fn lifted() -> Limits {
         max_program_headers: u64::MAX,
         max_dynamic_entries: u64::MAX,
         max_notes: u64::MAX,
+        max_scanned_symbols: u64::MAX,
+        max_name_len: u64::MAX,
     }
 }
 
