@@ -352,3 +352,14 @@ still only as checked as the gABI's field order allows (`measure.wsl` confirms t
   `StringTable`, so rebuilding a table for every lookup rescans an unterminated tail each time (64 MB: about 21 ms per fresh table in
   release). `string_at` and `StringTable::new` use the default name cap (64 KiB) and cannot be raised by the caller; a
   `with_cap` constructor would be additive.
+
+## Second `readelf` comparison (2026-12-19)
+
+`tests/readelf2.rs` (gated; `cargo test --test readelf2 -- --nocapture`, about 22 minutes) compares every ELF file under the Arch WSL `/usr`
+(5,771 files, 2,556,595 values) with GNU `readelf`: section flags (the 11 gABI letters), section by name and section bytes (including
+`.debug_*`, notes, hash and compressed sections), compression headers, section groups, SysV hash tables, notes by section and by segment,
+the interpreter, and `violations()` against readelf's own warnings. Everything agrees except two points, both judged in readelf's favour and
+recorded as expected cases (ROADMAP D11): 2 Go test files whose `PT_INTERP` has size 0 (the crate returns an empty path, readelf finds none)
+and 356 guile `.go` files whose `SHT_DYNAMIC` `sh_link` is 0 (the gABI makes it the string table; the crate does not report it). The guile files
+also overlap the ELF header with an unnamed section, which readelf does not warn about and the crate does. Not compared: property-note
+contents, ELF32 or big-endian hash and group tables (none exist in the distribution), GNU hash, `.zdebug_*` decoding.
