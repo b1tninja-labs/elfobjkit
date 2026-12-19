@@ -343,4 +343,12 @@ still only as checked as the gABI's field order allows (`measure.wsl` confirms t
   table pays quadratic time on a crafted file.
 - Allocation: the probe's bounds are 1,024 bytes for readers that return no violations, and 4,096 + 48 bytes per input byte for the
   `Vec<Violation>` readers; the worst measured is 18.7 bytes per input byte.
-
+- `Elf::symbol_table(i)` no longer scans the section headers for the `SHT_SYMTAB_SHNDX` link on each call. The first call builds a
+  map from `sh_link` to the first extended-index section, kept in a `OnceLock` on the `Elf` (at most one entry per header), so each
+  later call is a lookup; the result is unchanged (the first matching section wins). With 80k symbol-table headers and the matching
+  extended-index section last, looping `symbol_table` over every index took 0.21 s in a debug build after the change; before it, the
+  run was stopped after more than 4 minutes.
+- Not cached: the position of the last NUL of a string table is found once per `Elf` (section names), per `SymbolTable` or per
+  `StringTable`, so rebuilding a table for every lookup rescans an unterminated tail each time (64 MB: about 21 ms per fresh table in
+  release). `string_at` and `StringTable::new` use the default name cap (64 KiB) and cannot be raised by the caller; a
+  `with_cap` constructor would be additive.
