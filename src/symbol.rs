@@ -500,9 +500,19 @@ impl<'a> Elf<'a> {
                 sh_type: header.sh_type,
             });
         }
-        let shndx = self
-            .sections_of_type(SHT_SYMTAB_SHNDX)?
-            .find(|(_, sh)| u64::from(sh.link) == index);
+        let links = self.shndx_links.get_or_init(|| {
+            let mut m = BTreeMap::new();
+            for (i, sh) in (0u64..).zip(shs.iter()) {
+                if sh.sh_type == SHT_SYMTAB_SHNDX {
+                    m.entry(sh.link).or_insert(i);
+                }
+            }
+            m
+        });
+        let shndx = u32::try_from(index)
+            .ok()
+            .and_then(|l| links.get(&l))
+            .and_then(|&i| shs.get(i).map(|sh| (i, sh)));
         self.table_from(index, header, shndx)
     }
 

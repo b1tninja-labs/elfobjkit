@@ -7,8 +7,9 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::{Ph, Sh, Spec};
-use elfobjkit::shdr::{SHT_PROGBITS, SHT_STRTAB, SHT_SYMTAB};
+use elfobjkit::shdr::{SHT_PROGBITS, SHT_STRTAB, SHT_SYMTAB, SHT_SYMTAB_SHNDX};
 use elfobjkit::strtab::{StringTable, string_at};
+use elfobjkit::symbol::ShndxKind;
 use elfobjkit::{Elf, Error, Limits, Violation};
 
 const BOUND: Duration = Duration::from_secs(20);
@@ -86,6 +87,53 @@ fn many_symbol_tables_do_not_rescan_the_sections() {
     let img = image(&[], &[], &shs, 0);
     let elf = Elf::parse(&img).unwrap();
     timed("violations() of 80k symbol tables", || elf.violations());
+}
+
+#[test]
+fn symbol_table_for_every_section_does_not_rescan_the_sections() {
+    let table = Sh {
+        sh_type: SHT_SYMTAB,
+        entsize: 24,
+        ..Sh::default()
+    };
+    let mut shs = vec![table; 80_000];
+    shs[0] = Sh::default();
+    // One symbol with the escape, and the extended index 7 after it.
+    let mut data = vec![0u8; 28];
+    data[6] = 0xff;
+    data[7] = 0xff;
+    data[24] = 7;
+    // The extended index section of the last table is the last header: a per-call scan finds it only at the end.
+    let last = shs.len() - 1;
+    shs[last] = Sh {
+        sh_type: SHT_SYMTAB_SHNDX,
+        link: u32::try_from(last - 1).unwrap(),
+        offset: (AT + 24) as u64,
+        size: 4,
+        ..Sh::default()
+    };
+    shs[last - 1] = Sh {
+        offset: AT as u64,
+        size: 24,
+        ..shs[last - 1]
+    };
+    let img = image(&data, &[], &shs, 0);
+    let elf = Elf::parse(&img).unwrap();
+    // Checked inside the loop so that a quadratic scan fails after BOUND, not after it has run to the end.
+    let start = Instant::now();
+    let n = (1..last as u64)
+        .filter(|&i| {
+            assert!(
+                start.elapsed() < BOUND,
+                "symbol_table() rescans the headers"
+            );
+            elf.symbol_table(i).is_ok()
+        })
+        .count();
+    assert_eq!(n, last - 1);
+    let t = elf.symbol_table(last as u64 - 1).unwrap();
+    let sym = t.get(0).unwrap();
+    assert_eq!(t.section_of(0, &sym).unwrap(), ShndxKind::Index(7));
 }
 
 /// Symbols with `sh_info` 1: symbol 0 null, then `rest` global symbols, the last one local (out of order).

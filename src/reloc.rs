@@ -147,7 +147,7 @@ impl<'a> Elf<'a> {
     }
 
     /// Every relocation section whose `sh_entsize` differs from the structure size or whose size is not a multiple of
-    /// it (E2, E21). Separate from [`Elf::violations`], which does not call it.
+    /// it (E2, E21). [`Elf::violations`] includes these.
     #[must_use]
     pub fn relocation_violations(&self) -> Vec<Violation> {
         let mut v = Vec::new();

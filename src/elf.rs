@@ -97,6 +97,9 @@ pub struct Elf<'a> {
     names: Result<Option<u32>, Error>,
     /// `terminated_len` of the section name table, found at the first name lookup and kept.
     names_end: OnceLock<usize>,
+    /// For each `sh_link` value, the index of the first `SHT_SYMTAB_SHNDX` section naming it; built at the first symbol
+    /// table request so each later one is a lookup (at most one entry per section header).
+    pub(crate) shndx_links: OnceLock<std::collections::BTreeMap<u32, u64>>,
 }
 
 impl<'a> Elf<'a> {
@@ -124,6 +127,7 @@ impl<'a> Elf<'a> {
             header,
             limits: *limits,
             names_end: OnceLock::new(),
+            shndx_links: OnceLock::new(),
         })
     }
 
