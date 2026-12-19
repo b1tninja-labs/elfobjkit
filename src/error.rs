@@ -420,4 +420,21 @@ pub enum Violation {
         /// The cap.
         cap: u64,
     },
+    /// A `SHT_DYNAMIC` section whose `sh_link` is not a `SHT_STRTAB` section: 0, or a section of another type (E13, Figure 4-14).
+    DynamicLinkNotStringTable {
+        /// The section.
+        section: u64,
+        /// Its `sh_link`.
+        link: u32,
+    },
+    /// A `PT_INTERP` segment with `p_filesz` 0 holds no path name (E22).
+    EmptyInterpSegment {
+        /// Program header index.
+        index: u64,
+    },
+    /// A `PT_DYNAMIC` segment with `p_filesz` 0 holds no dynamic array (E22, E25).
+    EmptyDynamicSegment {
+        /// Program header index.
+        index: u64,
+    },
 }

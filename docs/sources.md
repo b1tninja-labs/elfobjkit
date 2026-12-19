@@ -360,6 +360,8 @@ still only as checked as the gABI's field order allows (`measure.wsl` confirms t
 `.debug_*`, notes, hash and compressed sections), compression headers, section groups, SysV hash tables, notes by section and by segment,
 the interpreter, and `violations()` against readelf's own warnings. Everything agrees except two points, both judged in readelf's favour and
 recorded as expected cases (ROADMAP D11): 2 Go test files whose `PT_INTERP` has size 0 (the crate returns an empty path, readelf finds none)
-and 356 guile `.go` files whose `SHT_DYNAMIC` `sh_link` is 0 (the gABI makes it the string table; the crate does not report it). The guile files
+and 356 guile `.go` files whose `SHT_DYNAMIC` `sh_link` is 0 (the gABI makes it the string table). Both rules were then added to the crate
+(`EmptyInterpSegment`, `EmptyDynamicSegment`, `DynamicLinkNotStringTable`) and the comparison asserts agreement; the empty-path read of an empty
+`PT_INTERP` stays, as a documented choice. The guile files
 also overlap the ELF header with an unnamed section, which readelf does not warn about and the crate does. Not compared: property-note
 contents, ELF32 or big-endian hash and group tables (none exist in the distribution), GNU hash, `.zdebug_*` decoding.

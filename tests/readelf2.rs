@@ -711,6 +711,14 @@ fn compare(path: &str, distro: &str, bytes: &[u8]) -> Tally {
         // D2: a PT_INTERP segment of size 0. The crate returns an empty path; readelf reports an error and no path.
         f.norm("D2 empty PT_INTERP: crate Some(\"\"), readelf none");
         f.t.expected.push(path.to_owned());
+        f.eq(
+            "violations",
+            "an empty PT_INTERP is reported",
+            &elf.violations()
+                .iter()
+                .any(|x| matches!(x, elfobjkit::Violation::EmptyInterpSegment { .. })),
+            &true,
+        );
     } else {
         f.eq("interpreter", "-l", &ours, &l.interp);
     }
@@ -832,11 +840,15 @@ fn violation_cross_checks(
             .any(|x| matches!(x, Violation::LocalAfterFirstNonLocal { .. })),
         &warnings.contains("found at index >= .symtab's sh_info"),
     );
-    // D3: readelf also warns that a DYNAMIC section's sh_link is not a string table; the crate reports no such rule.
-    if warnings.contains("Link field (0) should index a string section") {
-        f.norm("D3 readelf-only warning: sh_link of a dynamic section is 0");
-        f.t.expected.push(format!("{} (D3)", f.path));
-    }
+    // readelf's "Link field (0) should index a string section" for a DYNAMIC section is the crate's
+    // DynamicLinkNotStringTable with link 0 (the first comparison recorded this as the readelf-only disagreement D3).
+    f.eq(
+        C,
+        "dynamic section sh_link is not a string table (link 0)",
+        &v.iter()
+            .any(|x| matches!(x, Violation::DynamicLinkNotStringTable { link: 0, .. })),
+        &warnings.contains("Link field (0) should index a string section"),
+    );
 }
 
 fn groups(f: &mut File<'_>, elf: &Elf<'_>, l: &Listing) {

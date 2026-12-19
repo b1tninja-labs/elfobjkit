@@ -336,6 +336,7 @@ fn interp_and_phdr_rules_are_reported() {
     let spec = Spec::elf64();
     let i = Ph {
         p_type: PT_INTERP,
+        filesz: 1,
         ..Ph::default()
     };
     let h = Ph {
@@ -487,5 +488,49 @@ fn interp_without_nul_is_refused() {
             Elf::parse(&img).unwrap().interp(),
             Err(Error::OutOfBounds { .. })
         ));
+    }
+}
+
+#[test]
+fn empty_interp_and_dynamic_segments_are_reported() {
+    // A segment that names a path or an array but holds no bytes (found in two Go test files; readelf says it finds no
+    // interpreter name). Read without error, reported as a violation, and only for these two types.
+    for spec in all_specs() {
+        let i = Ph {
+            p_type: PT_INTERP,
+            ..Ph::default()
+        };
+        let d = Ph {
+            p_type: PT_DYNAMIC,
+            ..Ph::default()
+        };
+        let note = Ph {
+            p_type: PT_NOTE,
+            ..Ph::default()
+        };
+        assert_eq!(
+            violations(&spec, &[i, d, note]),
+            vec![
+                Violation::EmptyInterpSegment { index: 0 },
+                Violation::EmptyDynamicSegment { index: 1 },
+                // An empty array also has no DT_NULL.
+                Violation::DynamicNotTerminated,
+            ]
+        );
+        let img = spec.build(&[i], &[], DATA);
+        assert_eq!(Elf::parse(&img).unwrap().interp().unwrap(), Some(&b""[..]));
+        // With bytes (a path of one NUL, one all-zero `DT_NULL` entry) neither is reported.
+        let full_i = Ph {
+            filesz: 1,
+            offset: DATA as u64,
+            ..i
+        };
+        let full_d = Ph {
+            filesz: 16,
+            offset: DATA as u64,
+            ..d
+        };
+        let img = spec.build(&[full_i, full_d], &[], DATA + 32);
+        assert_eq!(Elf::parse(&img).unwrap().violations(), Vec::new());
     }
 }

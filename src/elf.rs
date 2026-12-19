@@ -4,10 +4,13 @@ use crate::error::{Error, Violation};
 use crate::header::{Header, Table};
 use crate::ident::{Class, Data};
 use crate::limits::Limits;
-use crate::phdr::{PT_INTERP, PT_LOAD, PT_NULL, PT_PHDR, ProgramHeader, ProgramHeaders};
+use crate::phdr::{
+    PT_DYNAMIC, PT_INTERP, PT_LOAD, PT_NULL, PT_PHDR, ProgramHeader, ProgramHeaders,
+};
 use crate::rd::{Rd, range};
 use crate::shdr::{
-    SHF_COMPRESSED, SHT_GROUP, SHT_NOBITS, SHT_NULL, SHT_STRTAB, SectionHeader, SectionHeaders,
+    SHF_COMPRESSED, SHT_DYNAMIC, SHT_GROUP, SHT_NOBITS, SHT_NULL, SHT_STRTAB, SectionHeader,
+    SectionHeaders,
 };
 use crate::strtab::{lookup, terminated_len};
 use std::sync::OnceLock;
@@ -388,6 +391,17 @@ impl<'a> Elf<'a> {
                     info: sh.info,
                 });
             }
+            if sh.sh_type == SHT_DYNAMIC
+                && u64::from(sh.link) < count
+                && shs
+                    .get(u64::from(sh.link))
+                    .is_none_or(|l| l.sh_type != SHT_STRTAB)
+            {
+                v.push(Violation::DynamicLinkNotStringTable {
+                    section: i,
+                    link: sh.link,
+                });
+            }
             if sh.size > 0 && self.section_bytes(&sh).is_err() {
                 v.push(Violation::SectionUnreadable { section: i });
             }
@@ -440,6 +454,13 @@ fn program_rules(phs: &ProgramHeaders<'_>, v: &mut Vec<Violation>) {
     let (mut seen_load, mut last_vaddr) = (false, 0u64);
     let (mut seen_interp, mut seen_phdr) = (false, false);
     for (index, ph) in (0u64..).zip(phs.iter()) {
+        if ph.filesz == 0 {
+            match ph.p_type {
+                PT_INTERP => v.push(Violation::EmptyInterpSegment { index }),
+                PT_DYNAMIC => v.push(Violation::EmptyDynamicSegment { index }),
+                _ => {}
+            }
+        }
         match ph.p_type {
             PT_LOAD => {
                 if ph.filesz > ph.memsz {

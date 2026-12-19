@@ -92,6 +92,8 @@ M0 is done: the gABI was read in full and the psABI parts it needed in part. Wha
 | [ok] | `measure.refusals`: a hard refusal that no real file needs is a bug (the `pekit` lesson): every file refused in the real run is listed with its reason and either justified in `docs/sources.md` or turned into a reported violation (M4) | docs/sources.md | `real::refusals_in_the_real_run_are_justified` |
 | [ok] | `measure.mutation`: a row becomes `[ok]` only when its test was seen to fail with the behaviour broken once and passed again after the revert; the mutation record for each closed row is kept in `ROADMAP.md`'s notes (M4) | AGENTS.md invariant 5 | `real::mutation_record_exists_for_every_closed_row` |
 | [ok] | `viol.unreadable`: what cannot be read (a header table, the name table index, a section's or segment's bytes, a dynamic array over the cap) is named by `violations()`, so an empty list never means unread (M3) | AGENTS.md invariant 6 | `shdr::unreadable_tables_and_bytes_are_named_by_violations` |
+| [ok] | `shdr.dynamic-link`: the `sh_link` of a `SHT_DYNAMIC` section must be a `SHT_STRTAB` section; 0 or another type is a reported violation (a link at or past the section count stays `LinkOutOfRange` only) (M3) | E13 Figure 4-14; found by `readelf2` (D11) | `shdr::dynamic_link_must_be_a_string_table` |
+| [ok] | `phdr.empty-segments`: a `PT_INTERP` or `PT_DYNAMIC` segment of size 0 is read without error (an empty path) and reported (M2) | E22, E25; found by `readelf2` (D11) | `phdr::empty_interp_and_dynamic_segments_are_reported` |
 | [ok] | `hostile.time`: `violations()` and the name lookups are not quadratic on crafted files: symbol entries scanned over all tables are capped (`max_scanned_symbols`, reported), a name is capped (`max_name_len`), and an unterminated table is detected once (M3) | docs/sources.md "Hostile-input caps" | `bounds::many_symbol_tables_do_not_rescan_the_sections`; `bounds::symbol_entries_scanned_are_capped_over_all_tables`; `bounds::section_names_in_an_unterminated_table_fail_in_constant_time`; `bounds::needed_names_in_an_unterminated_table_fail_in_constant_time`; `bounds::a_name_above_the_cap_is_an_error`; `bounds::symbol_table_for_every_section_does_not_rescan_the_sections` |
 | [ok] | `measure.fields`: field values (headers, sections, symbols, relocations, dynamic entries, notes, strings) agree with GNU `readelf` on real files, with every presentation difference listed; the one disagreement is little-endian ELF64 MIPS `r_info` (D10) (M4) | E2, E21 | `readelf::field_values_agree_with_readelf`; `readelf::comparison_reports_differences`; `readelf2` (groups, hash tables, notes by section and segment, section flags and bytes, compression headers, section by name, interpreter, `violations()`) |
 
@@ -299,6 +301,14 @@ failing the comparison: the comdat flag (60 disagreements), a hash chain index o
 shifted by one (464), the `SHF_ALLOC` constant (2,913), the ELF-header overlap check removed (9), the interpreter truncated by a byte (100),
 segment note bytes truncated (280).
 
+D11 rules (2026-12-19). Mutations that failed their tests: the string-table type check removed; the link bound `<=` (the boundary needs a link
+equal to the section count); the `SHT_DYNAMIC` condition changed to another type; the empty-segment test `== 1`; the `PT_DYNAMIC` arm removed.
+
+| Row | Mutation | Failed tests |
+|---|---|---|
+| `shdr.dynamic-link` | type check removed; bound `<=`; condition on the wrong section type | `dynamic_link_must_be_a_string_table` |
+| `phdr.empty-segments` | size test `== 1`; the `PT_DYNAMIC` arm removed | `empty_interp_and_dynamic_segments_are_reported` (and `interp_and_phdr_rules_are_reported`) |
+
 ## Hostile-input caps
 
 The caps are named constants in a `Limits` value, lowerable by the caller, each tested by `hostile.counts`; proposed
@@ -361,8 +371,7 @@ field unchecked; tables are read lazily, one entry at a time, from the borrowed 
 - **D10, MIPS `r_info`.** Little-endian ELF64 MIPS files split `r_info` differently from the gABI's generic rule (31 entries of one Go test
   object; `readelf` is right). The MIPS supplement is not in the corpus, so the crate follows the gABI and returns the raw `r_info`.
   Fetch the document or leave it.
-- **D11, two rules `readelf` has and the crate lacks** (found by the second comparison, not yet coded): `sh_link` of a `SHT_DYNAMIC` section
-  should index a string table (gABI Figure 4-14; 356 guile `.go` files have 0), and a `PT_INTERP` or `PT_DYNAMIC` segment of size 0 holds no
-  path or array (2 Go test files). The crate reads both without error and reports neither. Adding the two violations is small.
+- **D11, two rules `readelf` has and the crate lacked** (found by the second comparison): done 2026-12-19, rows `shdr.dynamic-link` and
+  `phdr.empty-segments`; the comparison now asserts that the crate and `readelf` agree on both.
 - **D9, registration.** Registering this project in `PORTFOLIO.md` and `projecthub` is the coordinator's step; not done
   here. No GitHub repository was created and nothing was pushed.

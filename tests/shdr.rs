@@ -1114,3 +1114,57 @@ fn last_table_entry_needs_no_padding() {
         assert!(elf.program_headers().is_err());
     }
 }
+
+#[test]
+fn dynamic_link_must_be_a_string_table() {
+    for spec in all_specs() {
+        let strtab = Sh {
+            sh_type: SHT_STRTAB,
+            ..plain(DATA, 0)
+        };
+        // One all-zero entry is a `DT_NULL`, so the array itself is well formed.
+        let ent = if spec.is32() { 8 } else { 16 };
+        let dynamic = |link| Sh {
+            sh_type: SHT_DYNAMIC,
+            link,
+            ..plain(DATA, ent)
+        };
+        let img = |shs: &[Sh]| spec.build(&[], shs, DATA + 0x200);
+        // Linked to a string table: fine.
+        let ok = img(&[null(), strtab, dynamic(1)]);
+        assert_eq!(Elf::parse(&ok).unwrap().violations(), Vec::new());
+        // sh_link 0 (found in 356 guile objects) and a link to a section of another type are reported.
+        for (link, shs) in [
+            (0, [null(), strtab, dynamic(0)]),
+            (1, [null(), plain(DATA, 0), dynamic(1)]),
+        ] {
+            let v = Elf::parse(&img(&shs)).unwrap().violations();
+            assert_eq!(
+                v,
+                vec![Violation::DynamicLinkNotStringTable { section: 2, link }]
+            );
+        }
+        // The boundary: a link equal to the section count is out of range too, and not also "not a string table".
+        let v = Elf::parse(&img(&[null(), dynamic(2)]))
+            .unwrap()
+            .violations();
+        assert_eq!(
+            v,
+            vec![Violation::LinkOutOfRange {
+                section: 1,
+                link: 2
+            }]
+        );
+        // Out of range is the existing range violation, not this one.
+        let v = Elf::parse(&img(&[null(), dynamic(9)]))
+            .unwrap()
+            .violations();
+        assert_eq!(
+            v,
+            vec![Violation::LinkOutOfRange {
+                section: 1,
+                link: 9
+            }]
+        );
+    }
+}
