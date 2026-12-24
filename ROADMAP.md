@@ -343,7 +343,7 @@ field unchecked; tables are read lazily, one entry at a time, from the borrowed 
   2026-12-05 because "reader" implies read-only. **The owner chose `elfobjkit`: free on crates.io, PyPI, npm and in `D:\code` on
   2026-12-05, no one-keystroke neighbour in the PyPI snapshot**, and the object-file formats are closely related. `objkit` (free on
   crates.io and PyPI, taken on npm) is reserved for a later facade over `pekit`, `elfobjkit`, `dwarfkit` (and a Mach-O crate), see
-  `PLAN.md`; it is not built. Trademarks not checked; `publish = false` stays. `dwarfkit`'s documents still call the ELF sibling
+  `PLAN.md`; it is not built. Trademarks not checked. Preparation for crates.io is done (2026-12-24: `publish = false` removed, `repository` and `include` set, `cargo publish --dry-run` passes); the upload awaits the owner and nothing is published. `dwarfkit`'s documents still call the ELF sibling
   `elfkit` and `kmodkit`'s call it `elfreader`; the coordinator updates them.
 - **D2, input type.** Recommendation: a `ByteSource`-style trait with positioned exact reads, as `pekit` D4 and `vhdkit` do,
   with a byte-slice implementation, so an ELF inside a VHDX, a WIM or an archive is read without copying; settled with

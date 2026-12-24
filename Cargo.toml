@@ -6,7 +6,8 @@ rust-version = "1.85"
 description = "Read-only, sans-I/O ELF reader: ident, headers, program and section headers, strings, symbols, notes, dynamic; hands out section bytes, never parses DWARF"
 license = "Apache-2.0"
 readme = "README.md"
-publish = false # remove once the name is confirmed free: projecthub shells names --crates elfobjkit; free on 2026-12-04, trademarks unchecked
+repository = "https://github.com/b1tninja-labs/elfobjkit"
+include = ["/src/**", "/README.md", "/LICENSE", "/Cargo.toml"]
 
 [lints.rust]
 unsafe_code = "forbid"
