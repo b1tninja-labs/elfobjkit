@@ -7,6 +7,8 @@ pub mod debug;
 pub mod dynamic;
 pub mod elf;
 pub mod error;
+pub mod gnu;
+pub mod gnuhash;
 pub mod header;
 pub mod ident;
 pub mod limits;
@@ -17,6 +19,7 @@ pub mod reloc;
 pub mod shdr;
 pub mod strtab;
 pub mod symbol;
+pub mod version;
 
 pub use elf::{Compression, Elf, Group};
 pub use error::{Error, Violation};
