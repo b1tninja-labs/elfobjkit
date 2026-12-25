@@ -77,7 +77,7 @@ M0 is done: the gABI was read in full and the psABI parts it needed in part. Wha
 | [ok] | `dyn.tags`: tags 0 to 34 of the gABI table are named (`DT_ENCODING` and `DT_PREINIT_ARRAY` both print as 32 in the extracted text: the crate keeps the number, names it `PREINIT_ARRAY`, and records the conflict); the value-or-address kind comes from the even and odd rule of E25 outside the two compatibility ranges (M3) | E25 | `dynamic::tags_named_from_the_table`; `dynamic::even_odd_rule_picks_the_value_kind`; `dynamic::tag_32_conflict_is_recorded` |
 | [ok] | `dyn.strings`: `DT_NEEDED`, `DT_SONAME`, `DT_RPATH` and `DT_RUNPATH` values are offsets into the table at `DT_STRTAB` of size `DT_STRSZ`; the address is mapped to a file offset through the `PT_LOAD` segments with checked arithmetic, and a string outside that table or outside the buffer is an error for that entry (M3) | E25 | `dynamic::needed_names_resolve_through_strtab`; `dynamic::address_not_in_any_load_segment_is_refused`; `dynamic::offset_past_strsz_is_refused` |
 | [ok] | `dyn.flags`: `DT_FLAGS` keeps all bits and names 0x1, 0x2, 0x4, 0x8 and 0x10; the relocation-table, init and fini tags are returned as address and size pairs without resolving or applying them (M3) | E25 | `dynamic::flags_keep_unnamed_bits`; `dynamic::address_size_pairs_returned_unresolved` |
-| [ok] | `hash.sysv`: a `SHT_HASH` table is read as `nbucket`, `nchain`, buckets, chains (4-byte words); the gABI hash function is implemented and a lookup walks at most `nchain` steps and never divides when `nbucket` is 0; the GNU hash table is **not found** in the corpus and is not read (owner decision D8) (M3) | E26 | `dynamic::sysv_hash_function_known_values`; `dynamic::lookup_follows_the_chain`; `dynamic::zero_nbucket_never_divides`; `dynamic::chain_loop_is_bounded_by_nchain` |
+| [ok] | `hash.sysv`: a `SHT_HASH` table is read as `nbucket`, `nchain`, buckets, chains (4-byte words); the gABI hash function is implemented and a lookup walks at most `nchain` steps and never divides when `nbucket` is 0; the GNU hash table is the `gnuhash.*` rows (M3) | E26 | `dynamic::sysv_hash_function_known_values`; `dynamic::lookup_follows_the_chain`; `dynamic::zero_nbucket_never_divides`; `dynamic::chain_loop_is_bounded_by_nchain` |
 | [ok] | `debug.bytes`: any section is handed out by name as bytes with its `SHF_COMPRESSED` bit visible; the `.debug_*` and `.zdebug_*` names get no special parsing; the crate contains no DWARF decoding, which belongs to `dwarfkit` (M3) | E16, E14 | `debug::debug_sections_are_plain_sections`; `debug::compressed_flag_is_visible_on_debug_sections` |
 | [ok] | `debug.no-dwarf`: no module of the crate decodes LEB128, abbreviation tables, line programs or any DWARF structure (checked by a source grep, as `lint.rs`) (M3) | PLAN.md | `debug::crate_has_no_dwarf_decoding` |
 | [ok] | `hostile.noio`: the core has no `std::fs`, `std::net`, clock or randomness, and no `unsafe`; enforced by the lint table (`unsafe_code = "forbid"`) and a grep test (M1) | PLAN.md | `lint::core_has_no_io_and_no_unsafe` |
@@ -96,6 +96,23 @@ M0 is done: the gABI was read in full and the psABI parts it needed in part. Wha
 | [ok] | `phdr.empty-segments`: a `PT_INTERP` or `PT_DYNAMIC` segment of size 0 is read without error (an empty path) and reported (M2) | E22, E25; found by `readelf2` (D11) | `phdr::empty_interp_and_dynamic_segments_are_reported` |
 | [ok] | `hostile.time`: `violations()` and the name lookups are not quadratic on crafted files: symbol entries scanned over all tables are capped (`max_scanned_symbols`, reported), a name is capped (`max_name_len`), and an unterminated table is detected once (M3) | docs/sources.md "Hostile-input caps" | `bounds::many_symbol_tables_do_not_rescan_the_sections`; `bounds::symbol_entries_scanned_are_capped_over_all_tables`; `bounds::section_names_in_an_unterminated_table_fail_in_constant_time`; `bounds::needed_names_in_an_unterminated_table_fail_in_constant_time`; `bounds::a_name_above_the_cap_is_an_error`; `bounds::symbol_table_for_every_section_does_not_rescan_the_sections` |
 | [ok] | `measure.fields`: field values (headers, sections, symbols, relocations, dynamic entries, notes, strings) agree with GNU `readelf` on real files, with every presentation difference listed; the one disagreement is little-endian ELF64 MIPS `r_info` (D10) (M4) | E2, E21 | `readelf::field_values_agree_with_readelf`; `readelf::comparison_reports_differences`; `readelf2` (groups, hash tables, notes by section and segment, section flags and bytes, compression headers, section by name, interpreter, `violations()`) |
+| [ok] | `gnu.names`: GNU segment, section, dynamic-tag and note names are given beside the gABI ones, which are unchanged | G1 to G4 | `gnu::segment_type_names`; `gnu::section_type_names`; `gnu::dynamic_tag_names_and_kinds`; `gnu::note_type_names_need_the_gnu_owner` |
+| [ok] | `gnu.abitag`: the ABI tag note is decoded; a short descriptor is an error | G6 | `gnu::abi_tag_in_both_classes_and_orders` |
+| [ok] | `gnu.property`: the program-property walk is bounded and padded by class (ascending type order is not checked) | G7 | `gnu::properties_are_padded_by_class`; `gnu::hostile_properties_end_with_one_error`; `gnu::stack_size_needs_the_native_width` |
+| [ok] | `gnu.buildid`: `build_id` returns the first GNU build id, segments then sections, within one note budget | G4, G5 | `gnu::build_id_comes_from_segments_first_then_sections`; `gnu::a_damaged_part_does_not_hide_the_build_id`; `gnu::build_id_has_one_note_budget_for_all_walks` |
+| [ok] | `measure.gnu`: segment names, build ids, ABI tags and properties agree with `readelf` on real files | G1, G4 to G7 | `gnu_real::gnu_names_and_notes_agree_with_readelf` |
+| [ok] | `ver.tables`: `versym`, `verdef`, `verneed` and their name chains are read in both classes and byte orders | G8, G9 | `version::tables_list_every_entry_and_name` |
+| [ok] | `ver.resolve`: a dynamic symbol index resolves to its version: hidden, defined or needed, and from which file | G10 | `version::symbols_resolve_in_every_class_and_order`; `version::unknown_and_reserved_indices_are_values` |
+| [ok] | `ver.bounds`: every version chain ends on a bad link or the cap | G9 | `version::links_that_leave_the_section_or_do_not_advance_end_the_walk`; `version::the_entry_cap_bounds_every_walk`; `version::every_byte_damaged_and_every_prefix_end_without_panic` |
+| [ok] | `ver.rules`: the stated version rules are reported by `version_violations` | G8, G10, G11 | `version::each_stated_rule_is_reported` |
+| [ok] | `measure.versions`: symbol versions agree with `readelf` on real files | G9, G10 | `version::symbol_versions_agree_with_readelf` |
+| [ok] | `gnuhash.func`: the GNU hash of a name | G13 | `gnuhash::hash_function_known_values` |
+| [ok] | `gnuhash.layout`: header, bloom words, buckets and chain are read in both classes and byte orders, bounds-checked | G14 | `gnuhash::literal_elf64_table`; `gnuhash::every_name_is_found_in_all_classes_and_orders`; `gnuhash::truncation_and_absurd_counts_are_errors` |
+| [ok] | `gnuhash.bloom`: the two-bit filter is safe for any word count and shift | G15 | `gnuhash::bloom_needs_both_bits`; `gnuhash::zero_and_odd_counts_do_not_divide_or_shift_out_of_range` |
+| [ok] | `gnuhash.lookup`: the bucket and chain walk takes a caller predicate and is bounded by the bytes | G16 | `gnuhash::predicate_sees_only_matching_hashes_of_one_bucket`; `gnuhash::flipped_bytes_never_panic_and_stay_bounded`; `gnuhash::an_empty_table_has_no_chain` |
+| [ok] | `gnuhash.dynamic`: the table is reached from its section and from `DT_GNU_HASH` | G12, E25 | `gnuhash::reached_by_section_and_by_dt_gnu_hash`; `gnuhash::section_and_tag_failures` |
+| [ok] | `gnuhash.violations`: malformed tables are reported by `GnuHash::violations`, not refused | G14 to G16 | `gnuhash::bad_buckets_and_an_unterminated_chain` |
+| [ok] | `measure.gnuhash`: every covered symbol of real files is found through the table | G16 | `gnuhash_real::every_covered_symbol_in_the_directory_is_found` |
 
 ## Mutation record
 
@@ -309,6 +326,28 @@ equal to the section count); the `SHT_DYNAMIC` condition changed to another type
 | `shdr.dynamic-link` | type check removed; bound `<=`; condition on the wrong section type | `dynamic_link_must_be_a_string_table` |
 | `phdr.empty-segments` | size test `== 1`; the `PT_DYNAMIC` arm removed | `empty_interp_and_dynamic_segments_are_reported` (and `interp_and_phdr_rules_are_reported`) |
 
+GNU and Linux extensions (2026-12-25).
+
+| Row | Mutation | Failed tests |
+|---|---|---|
+| `gnu.names` | `PT_GNU_STACK` number; verdef and verneed names swapped; `GNU_HASH` tag read as a value; note names ignore the owner | `segment_type_names`, `section_type_names`, `dynamic_tag_names_and_kinds`, `note_type_names_need_the_gnu_owner` |
+| `gnu.abitag` | minor and patch swapped | `abi_tag_in_both_classes_and_orders` |
+| `gnu.property` | unit always 4; padding dropped; walk continues after an error; stack size width unchecked | `properties_are_padded_by_class`, `stack_size_needs_the_native_width` (the continuing walk ran out of memory) |
+| `gnu.buildid` | sections before segments; owner unchecked; budget not shared; first error dropped; unreadable segment ends the search | `build_id_comes_from_segments_first_then_sections`, `build_id_has_one_note_budget_for_all_walks`, `a_damaged_part_does_not_hide_the_build_id` |
+| `measure.gnu` | `PT_GNU_RELRO` number changed, over `/usr/lib/security` | `gnu_names_and_notes_agree_with_readelf` |
+| `ver.tables` | `vd_ndx` read at the wrong offset; `vd_cnt` 0 still walks names | `tables_list_every_entry_and_name`, `names_need_a_string_table_and_a_name_entry` and others |
+| `ver.resolve` | index mask keeps the hidden bit; reserved entries resolved as indices | `symbols_resolve_in_every_class_and_order`, `unknown_and_reserved_indices_are_values` |
+| `ver.bounds` | short link accepted; walk ignores the cap; shared budget never runs out | `links_that_leave_the_section_or_do_not_advance_end_the_walk`, `the_entry_cap_bounds_every_walk` |
+| `ver.rules` | `SHF_ALLOC`, `sh_link` type, `versym` size, `DT_VERDEFNUM`, name count and unknown index each unchecked | `each_stated_rule_is_reported`, `names_need_a_string_table_and_a_name_entry`, `unknown_and_reserved_indices_are_values` |
+| `measure.versions` | `versym` index mask changed, over `/usr/lib/security` (46 files disagree) | `symbol_versions_agree_with_readelf` |
+| `gnuhash.func` | seed 0; multiplier 31; hash reads past NUL | `hash_function_known_values`, `literal_elf64_table` and others |
+| `gnuhash.layout` | `symoffset` at offset 8; bloom words always 8 bytes; buckets without the bloom words; truncation check removed | `every_name_is_found_in_all_classes_and_orders`, `truncation_and_absurd_counts_are_errors`, `literal_elf64_table` |
+| `gnuhash.bloom` | filter always passes; either bit enough; shift modulo 32; no words rejects all; word index without the division | `bloom_needs_both_bits`, `bloom_filter_rejects_before_the_chain`, `zero_and_odd_counts_do_not_divide_or_shift_out_of_range` |
+| `gnuhash.lookup` | all 32 bits compared; hash bits not compared; end mark ignored; chain index without `symoffset` | `predicate_sees_only_matching_hashes_of_one_bucket`, `literal_elf64_table` and others |
+| `gnuhash.dynamic` | tag or section type off by one; section type unchecked; tag bytes not clamped | `reached_by_section_and_by_dt_gnu_hash`, `section_and_tag_failures` |
+| `gnuhash.violations` | each of the four reports dropped or weakened | `zero_and_odd_counts_do_not_divide_or_shift_out_of_range`, `bad_buckets_and_an_unterminated_chain` |
+| `measure.gnuhash` | multiplier 31, over 40 files of `/usr/bin` | `every_covered_symbol_in_the_directory_is_found` (126,463 problems) |
+
 ## Hostile-input caps
 
 The caps are named constants in a `Limits` value, lowerable by the caller, each tested by `hostile.counts`; proposed
@@ -364,10 +403,10 @@ field unchecked; tables are read lazily, one entry at a time, from the borrowed 
   words and copies no text. Whether that is enough is for the owner.
 - **D7, allocation probe.** (Built 2026-12-13 as `elfobjkit-allocprobe/`; say if it should not be kept.) Was: `hostile.alloc` needs a counting allocator, which needs `unsafe` and cannot live in this crate:
   a separate non-published probe crate, as `vhdkit-allocprobe` and `pekit`'s open row. Owner approves the extra crate.
-- **D8, the Linux and GNU extensions.** The Linux Extensions to the gABI (named by the x86-64 psABI, the GNU hash table,
-  symbol version sections, `.note.gnu.build-id`, `.note.gnu.property`, `STT_GNU_IFUNC`'s number) are not in the corpus.
-  Only the owner can supply them (or have them fetched into `D:\reference\elf`); until then those values are kept raw and
-  the note descriptors are handed out unread.
+- **D8, the Linux and GNU extensions.** Done 2026-12-25 from `gnu-gabi` (facts G1 to G16): the `gnu.*`, `ver.*` and
+  `gnuhash.*` rows. Left out: `STT_GNU_IFUNC`'s number (the text gives none), decoding of the `HWCAP` and gold-version
+  note descriptors, the ascending order of property types, and version or GNU hash findings in `Elf::violations` (they
+  are `version_violations` and `GnuHash::violations`).
 - **D10, MIPS `r_info`.** Little-endian ELF64 MIPS files split `r_info` differently from the gABI's generic rule (31 entries of one Go test
   object; `readelf` is right). The MIPS supplement is not in the corpus, so the crate follows the gABI and returns the raw `r_info`.
   Fetch the document or leave it.
