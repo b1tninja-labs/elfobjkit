@@ -9,8 +9,8 @@
 //!
 //! where `up` rounds up to the padding unit. With a unit of 8 the descriptor of a note named `"GNU"` is therefore at
 //! offset 16. The unit is a setting ([`NotePadding`]); by default it is taken from the alignment the section or segment
-//! declares (`docs/sources.md`, "Real files"). The descriptor is returned raw and never interpreted; the Linux and GNU
-//! note types are not in the corpus.
+//! declares (`docs/sources.md`, "Real files"). The walk returns the descriptor raw and never interprets it; the GNU note
+//! types are read by [`crate::gnu`].
 
 use crate::elf::Elf;
 use crate::error::Error;
