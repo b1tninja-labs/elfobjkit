@@ -523,4 +523,23 @@ pub enum Violation {
         /// The section.
         section: u64,
     },
+    /// A GNU hash table with `nbuckets` 0 finds nothing (`gnu-gabi`, "Hashes").
+    GnuHashNoBuckets,
+    /// A GNU hash table whose number of bloom words is zero or not a power of two (`gnu-gabi`: the bit count is one).
+    GnuHashBloomWords {
+        /// `bitmask-words` in the file.
+        words: u32,
+    },
+    /// A non-zero bucket naming a symbol below `symoffset`, which the table does not cover (`gnu-gabi`). The first only.
+    GnuHashBucketBelowSymoffset {
+        /// The bucket.
+        bucket: u32,
+        /// The symbol index it holds.
+        index: u32,
+    },
+    /// The chain of the highest bucket reaches the end of the table's bytes without a word marked last (`gnu-gabi`).
+    GnuHashChainUnterminated {
+        /// The symbol index that chain starts at.
+        index: u32,
+    },
 }
