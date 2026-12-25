@@ -32,6 +32,7 @@ use elfobjkit::shdr::{
 };
 use elfobjkit::strtab::{StringTable, string_at};
 use elfobjkit::symbol::ShndxKind;
+use elfobjkit::version::{SHT_GNU_VERNEED, SHT_GNU_VERSYM, VersionRef};
 use elfobjkit::{Class, Data, Elf, Error, Header, Ident, Limits, Violation};
 use elfobjkit_allocprobe::counting_alloc::{Counting, Stats};
 
@@ -130,6 +131,17 @@ impl Worst {
         self.check(name, "relocation_violations", len, s);
         let s = measure(|| drop(black_box(elf.dynamic_violations())));
         self.check(name, "dynamic_violations", len, s);
+        let s = measure(|| drop(black_box(elf.version_violations())));
+        self.check(name, "version_violations", len, s);
+        // The one version reader that allocates: its slot per distinct index is bounded like a violation list.
+        let s = measure(|| {
+            if let Ok(Some(v)) = elf.symbol_versions() {
+                for i in 0..WALK as u64 {
+                    let _ = black_box(v.get(i));
+                }
+            }
+        });
+        self.check(name, "symbol_versions", len, s);
         for i in 0..DEEP as u64 {
             let s = measure(|| {
                 if let Ok(t) = elf.symbol_table(i) {
@@ -414,6 +426,7 @@ fn lifted() -> Limits {
         max_notes: u64::MAX,
         max_scanned_symbols: u64::MAX,
         max_name_len: u64::MAX,
+        max_version_entries: u64::MAX,
     }
 }
 
@@ -898,6 +911,60 @@ fn bad_program_headers(worst: &mut Worst, spec: &Spec) {
     }
 }
 
+/// A requirement chain of `count` versions, each with its own index, and a `versym` naming them.
+fn version_tables(worst: &mut Worst, spec: &Spec) {
+    for count in [64usize, 1000, 32_000] {
+        let strtab = DATA;
+        let need = strtab + 8;
+        let versym = need + 16 + 16 * count;
+        let total = versym + 2 * count;
+        let section = |sh_type, offset: usize, size: usize, link| Sh {
+            sh_type,
+            flags: 2,
+            offset: offset as u64,
+            size: size as u64,
+            link,
+            ..Sh::default()
+        };
+        let mut img = spec.build(
+            &[],
+            &[
+                Sh::default(),
+                section(SHT_STRTAB, strtab, 8, 0),
+                section(SHT_GNU_VERNEED, need, 16 + 16 * count, 1),
+                section(SHT_GNU_VERSYM, versym, 2 * count, 0),
+            ],
+            total,
+        );
+        img[strtab + 1] = b'v';
+        for (at, v, n) in [(need + 2, 1u64, 2), (need + 4, 1, 4), (need + 8, 16, 4)] {
+            spec.put(&mut img, at, v, n);
+        }
+        for i in 0..count {
+            let at = need + 16 + 16 * i;
+            spec.put(&mut img, at + 6, i as u64 + 2, 2);
+            spec.put(&mut img, at + 8, 1, 4);
+            spec.put(&mut img, at + 12, if i + 1 == count { 0 } else { 16 }, 4);
+            spec.put(&mut img, versym + 2 * i, i as u64 + 2, 2);
+        }
+        let elf = Elf::parse(&img).unwrap();
+        let last = elf
+            .symbol_versions()
+            .unwrap()
+            .unwrap()
+            .get(count as u64 - 1);
+        assert!(matches!(
+            last.unwrap().unwrap().version,
+            VersionRef::Needed { .. }
+        ));
+        let name = format!(
+            "{count} required versions, class {} data {}",
+            spec.class, spec.data
+        );
+        worst.violation_readers(&name, &img, &Limits::default());
+    }
+}
+
 /// The counter sees an allocation of the kind the probe looks for; otherwise every bound would hold trivially.
 fn counter_works() {
     let s = measure(|| drop(black_box(Vec::<u8>::with_capacity(1 << 20))));
@@ -940,6 +1007,7 @@ fn main() {
         hostile_symbol_tables(&mut worst, &spec);
         overlapping_sections(&mut worst, &spec);
         bad_program_headers(&mut worst, &spec);
+        version_tables(&mut worst, &spec);
     }
     println!("measured runs: {}", worst.images);
     println!(

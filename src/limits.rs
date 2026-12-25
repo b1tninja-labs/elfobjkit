@@ -15,6 +15,10 @@ pub const MAX_SCANNED_SYMBOLS: u64 = 16_777_216;
 /// Default cap on the length in bytes of one string-table name, without its NUL.
 pub const MAX_NAME_LEN: u64 = 65_536;
 
+/// Default cap on GNU version entries (definitions, requirements and their name entries) read by one walk or pass; a
+/// version index is 15 bits.
+pub const MAX_VERSION_ENTRIES: u64 = 65_536;
+
 /// The caps. Build with [`Limits::default`] and lower a field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
@@ -30,6 +34,9 @@ pub struct Limits {
     pub max_scanned_symbols: u64,
     /// Bytes in one name, without its NUL.
     pub max_name_len: u64,
+    /// GNU version entries per chain walk, and together in one lookup table or violations pass. Adding this field
+    /// breaks code that builds `Limits` without `..Limits::default()`.
+    pub max_version_entries: u64,
 }
 
 impl Default for Limits {
@@ -41,6 +48,7 @@ impl Default for Limits {
             max_notes: MAX_NOTES,
             max_scanned_symbols: MAX_SCANNED_SYMBOLS,
             max_name_len: MAX_NAME_LEN,
+            max_version_entries: MAX_VERSION_ENTRIES,
         }
     }
 }
