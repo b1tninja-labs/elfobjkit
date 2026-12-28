@@ -11,15 +11,13 @@ the 16-byte identification, the ELF header of both classes (32 and 64 bit) and b
 table, the section header table (including the escapes for 0xff00 or more sections and a large section-name index),
 section bytes by index and by type, string tables, symbol tables (with the extended section-index table), relocation
 entries (listed, never applied), section groups, the compression header of a compressed section, note sections and
-segments, the dynamic section, and the SysV hash table. It hands out section bytes; it **never decodes DWARF** (that is
+segments, the dynamic section, the SysV and GNU hash tables, and GNU symbol versions, notes and names. It hands out section bytes; it **never decodes DWARF** (that is
 `dwarfkit`, which takes `.debug_*` bytes, already decompressed, plus the byte order), never loads, relocates, links or
 disassembles, and never writes a file. **PE stays `pekit`.** Every layout is read from the gABI and the processor
-supplements before it is written (`docs/sources.md`; the documents are in `D:
-eference\elf`).
+supplements before it is written (`docs/sources.md`; the documents are in `D:\reference\elf`).
 
 Out for now, each by owner decision only (D5): other object formats (Mach-O, COFF object files and import libraries, `ar` archives;
-gABI chapter 7 is not in the corpus), **writing or modifying a file** (the crate is read-only today; the name leaves room for it), decompression (`ROADMAP.md` D3), the GNU and Linux extensions until the owner supplies the document
-(D8), relocation type names and application (processor-specific), core file note interpretation.
+gABI chapter 7 is not in the corpus), **writing or modifying a file** (the crate is read-only today; the name leaves room for it), decompression (`ROADMAP.md` D3), relocation type names and application (processor-specific), core file note interpretation.
 
 ## A later facade, `objkit` (reserved, not built)
 

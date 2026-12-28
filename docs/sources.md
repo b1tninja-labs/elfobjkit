@@ -50,7 +50,7 @@ length, and every claim in `PLAN.md` and `ROADMAP.md` comes from the text listed
 | System V psABI Intel386 and IAMCU (2025-08) | i386 class and machine | **Read in part** (grep hits for the class and machine words only, X1) |
 | Arm AAELF32 and AAELF64 (2026Q3) | `EM_ARM` 40, `EM_AARCH64` 183, `PT_AARCH64_*`, `SHT_AARCH64_*` | **Read in part** (X3) |
 | RISC-V ELF psABI 1.0 (2022-11) and 2.0-rc1 | `EM_RISCV` 243 | **Read in part** (the `e_machine` line, X3) |
-| Linux Extensions to the gABI (<https://gitlab.com/x86-psABIs/Linux-ABI>, named by the x86-64 psABI) | `STT_GNU_IFUNC` value, `.note.gnu.property` and build-id notes, `PT_GNU_*` beyond the one named, GNU hash table, symbol version sections | **Not found** in the corpus; only its URL is printed in a footnote. Owner can supply it (`ROADMAP.md` D8) |
+| Linux Extensions to the gABI (`gnu-gabi`, <https://gitlab.com/x86-psABIs/Linux-ABI>, named by the x86-64 psABI) | `gnu.*`, `ver.*`, `gnuhash.*` rows | **Read in part** (`corpus\text\gnu-gabi.3b83edaacabb.txt`, pinned 2026-12-17). Facts G1 to G16 |
 | gABI chapters 3, 6 and 7 (the "Archive File" format, the system library), and the processor-supplement chapter on core file notes | `ar` archives, core files | **Not found**: the corpus holds chapters 4 and 5 only; chapter 7 is cited by the gABI text but absent |
 | Tool Interface Standard ELF 1.2, ELF-64 object file format (HP) | cross-checks | **Not found**; not needed, the gABI states both classes |
 | MS-DTYP, other `[MS-*]`, UEFI | none | not used |
@@ -91,6 +91,38 @@ text implies and does not print.
 | E27 | Init and fini arrays hold function pointers the size of the object's pointer; sizes come from the `*_ARRAYSZ` tags; the pointers are function-pointer values defined by the processor supplement (not necessarily plain addresses) | lines 2556 to 2618 | read; the crate hands out the bytes and the tags, no more |
 | E28 | Base address, program loading, the GOT and the PLT are explained only by the processor supplements; this crate does not load or relocate anything | lines 1922 to 1928, 2084 to 2094, 2500 to 2512 | read; out of scope |
 
+## Linux extensions to the gABI: facts read (G)
+
+All from `gnu-gabi.3b83edaacabb.txt` unless another document is named.
+
+| Fact | Content |
+|---|---|
+| G1 | Program header types: `PT_GNU_EH_FRAME` 0x6474e550 (the value of `PT_SUNW_EH_FRAME`), `PT_GNU_STACK` ..551, `PT_GNU_RELRO` ..552, `PT_GNU_PROPERTY` ..553, `PT_GNU_SFRAME` ..554 |
+| G2 | Section types: `INCREMENTAL_INPUTS` 0x6fff4700, `SFRAME` 0x6ffffff4, `ATTRIBUTES` ..f5, `HASH` ..f6, `LIBLIST` ..f7, `verdef` ..fd, `verneed` ..fe, `versym` ..ff |
+| G3 | Dynamic tags: `FLAGS_1` 0x6ffffdf4, `PRELINKED` ..df5, `CONFLICTSZ` ..df6, `LIBLISTSZ` ..df7 (`d_val`); `HASH` 0x6ffffef5, `CONFLICT` ..ef8, `LIBLIST` ..ef9 (`d_ptr`) |
+| G4 | Note types: `ABI_TAG` 1, `HWCAP` 2, `BUILD_ID` 3, `GOLD_VERSION` 4, `PROPERTY_TYPE_0` 5 |
+| G5 | Notes should be aligned to 4 (ELF32) or 8 (ELF64), the ABI tag and build id always to 4; a parser should use `p_align` |
+| G6 | The ABI tag is at least 16 bytes: kernel type (0 Linux, 1 Hurd, 2 Solaris, 3 FreeBSD, 4 NetBSD, 5 Syllable, 6 NaCl) and three version words |
+| G7 | A property is `pr_type`, `pr_datasz`, data and padding to 4 or 8 by class, in ascending type order; `STACK_SIZE` 1 (native-width integer), `NO_COPY_ON_PROTECTED` 2 (no data), processor range 0xc0000000 to 0xdfffffff, application range 0xe0000000 to 0xffffffff |
+| G8 | Version sections: `SHT_GNU_verdef`, `verneed`, `versym`, all `SHF_ALLOC`; `sh_link` of `verdef` and `verneed` is their string table; `DT_VERDEFNUM` and `DT_VERNEEDNUM` give their entry counts |
+| G9 | `Verdef`, `Verdaux`, `Verneed` and `Vernaux` are printed as member lists. Sizes 20, 8, 16 and 16 and the offsets are **derived** from Half 2 and Word 4, confirmed on real files. Links are byte offsets from the current entry, 0 for the last |
+| G10 | `versym` holds one Half per `.dynsym` entry, in the same order: 0 local, 1 global, other values name a `vd_ndx` or `vna_other`. Bit 15 marks a hidden symbol and is not part of the index. `VER_FLG_BASE` 1, `VER_FLG_WEAK` 2, `VER_NDX_LORESERVE` 0xff00, `VER_NDX_ELIMINATE` 0xff01 (meaning not documented) |
+| G11 | The GNU text prints no numbers for the version dynamic tags. AAELF32 4.1.1.2 (`aaelf32.83885393466b.txt`) prints `DT_VERSYM` 0x6ffffff0, `DT_VERDEF` 0x6ffffffc, `DT_VERDEFNUM` ..fd, `DT_VERNEED` ..fe, `DT_VERNEEDNUM` ..ff |
+| G12 | `DT_GNU_HASH` 0x6ffffef5 gives the hash table's address; `SHT_GNU_HASH` 0x6ffffff6 is section `.gnu.hash` |
+| G13 | The GNU hash starts at 5381 and takes h*33+c over the unsigned bytes of the name, without any `@version` suffix, kept to 32 bits |
+| G14 | Four 4-byte words (`nbuckets`, `symoffset`, bloom word count, bloom shift), then address-sized bloom words, then 4-byte buckets, then 4-byte chain words |
+| G15 | The bloom word is (H / C) & (words - 1), with bits H & (C - 1) and (H >> shift) & (C - 1); C is 32 or 64 and the word count is a power of two |
+| G16 | A bucket holds the `.dynsym` index of its first symbol or 0; symbols are sorted by hash % `nbuckets`; the chain word of symbol i is word i - `symoffset`, its low bit marking the bucket's last |
+
+The text states no hash table size and nothing about a zero or non-power-of-two bloom word count or a large shift. It gives
+no number for `STT_GNU_IFUNC` and no value for `DF_GNU_1_UNIQUE`. Measured on Arch `/usr` (4,292 hash tables): `symoffset`
+skips undefined imports as well as section symbols, and a table with every bucket empty (299) can have no chain while
+symbols follow `symoffset`.
+
+The three real-file tests (`gnu_real`, `gnuhash_real` and `version`, ignored by default) passed on the merged code over
+the Arch WSL `/usr/bin` (1,538 ELF files) with no disagreement. Before the merge each feature was also run over the whole
+of `/usr`: names and notes on 5,771 files, hash tables on 5,662, versions on 4,762 linked files.
+
 ## Processor supplements: facts read (X)
 
 | # | Fact | Where | State |
@@ -128,10 +160,7 @@ text implies and does not print.
 
 ## Not found
 
-- The Linux Extensions to the gABI and the GNU ELF extensions: `STT_GNU_IFUNC`'s value, `.note.gnu.build-id`, the
-  `.note.gnu.property` layout and its type numbers, `.gnu.hash`, GNU symbol versioning (`SHT_GNU_verdef`, `verneed`,
-  `versym`), and any `PT_GNU_*` other than `PT_GNU_EH_FRAME`. AAELF32 4.1.1 names "Symbol versioning sections" for the Arm
-  platform standard (only its headings are in `corpus\index.json`; **not read**).
+- The number of `STT_GNU_IFUNC` and the value of `DF_GNU_1_UNIQUE` (the GNU text gives neither).
 - Core file note layouts (`NT_PRSTATUS` and its relatives): the gABI says core contents are unspecified.
 - The `ar` archive format (gABI chapter 7) and the system-library chapter.
 - A published test vector or example file for any structure above. Every image in the tests is hand-built from E1 to

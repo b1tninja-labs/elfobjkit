@@ -9,7 +9,7 @@ the coordinator does that.
 
 State: **M3 is built** (see `ROADMAP.md`, "Mutation record"): on top of M1 and M2, string tables (`strtab`), symbol tables
 (`symbol`), relocation entries (`reloc`), note walks (`note`), the dynamic section and `SysV` hash (`dynamic`), and sections by name
-for `dwarfkit` (`debug`). 52 rows are `[ok]`. Also built: the M4 `measure.*` rows (real files; the gated test is `tests/real.rs`, env `ELFOBJKIT_REAL_DIR`). M4 is done: the derived structure sizes of `docs/sources.md` E2 were confirmed on 5,611 real ELF files
+for `dwarfkit` (`debug`). The Linux and GNU extensions are built too (`gnu`, `gnuhash`, `version`). 79 rows are `[ok]`. Also built: the M4 `measure.*` rows (real files; the gated test is `tests/real.rs`, env `ELFOBJKIT_REAL_DIR`). M4 is done: the derived structure sizes of `docs/sources.md` E2 were confirmed on 5,611 real ELF files
 (`docs/sources.md`, "Real files"), and notes are padded by the section's or segment's declared alignment (A3).
 The allocation proof is `elfobjkit-allocprobe/` (`cargo test` there). The real-file tests are `#[ignore]`d: run them with
 `ELFOBJKIT_REAL_DIR` set and `cargo test --test real --test readelf -- --include-ignored`.
@@ -30,8 +30,8 @@ Run these from this directory; all four must pass before a change is done.
    files `corpus\text\<doc_id>.txt` (or the `elf_*` tools of `primarysource` once its server is restarted). Cite the fact
    number (`E7`, `X2`, ...) in the same change as the row that uses it. **Offsets and sizes in `docs/sources.md` E2 are
    derived**, not printed by the gABI; `measure.wsl` confirmed them on real files (x86-64 Linux, a few ELF32, ARM and big-endian
-   files). Note padding aligns the descriptor and the next note to the declared alignment, measured (A3). The Linux and GNU extensions (GNU hash, symbol versioning, build-id and property notes,
-   `STT_GNU_IFUNC`'s number) are **not found**: keep those values raw and state nothing about them.
+   files). Note padding aligns the descriptor and the next note to the declared alignment, measured (A3). The Linux and GNU extensions are read from `gnu-gabi` (facts `G1` to `G16`). `STT_GNU_IFUNC`'s number is
+   **not found**: keep it raw.
 2. **Sans-I/O, no dependencies.** No `std::fs`, `std::net`, clock or randomness, no `unsafe` (the manifest's lint table
    forbids it), and no dependency without a stated licence reason. The crate borrows the caller's bytes and returns
    slices; it never decompresses.

@@ -115,6 +115,24 @@ pub enum Error {
         /// The cap, in bytes without the NUL.
         cap: u64,
     },
+    /// A GNU version entry does not lie inside its section.
+    VersionEntryOutside {
+        /// Which kind of entry.
+        what: &'static str,
+        /// Its offset in the section.
+        offset: u64,
+        /// The section's size.
+        size: u64,
+    },
+    /// A GNU version chain link is not 0 and does not advance past the entry it leaves.
+    VersionLinkShort {
+        /// Which kind of entry.
+        what: &'static str,
+        /// The entry's offset in the section.
+        offset: u64,
+        /// The link.
+        link: u32,
+    },
 }
 
 impl fmt::Display for Error {
@@ -187,6 +205,18 @@ impl fmt::Display for Error {
                 write!(
                     f,
                     "name at string index {index} is longer than the cap {cap}"
+                )
+            }
+            Self::VersionEntryOutside { what, offset, size } => {
+                write!(
+                    f,
+                    "{what} at offset {offset} does not fit the {size}-byte section"
+                )
+            }
+            Self::VersionLinkShort { what, offset, link } => {
+                write!(
+                    f,
+                    "{what} at offset {offset} has link {link}, inside the entry itself"
                 )
             }
         }
@@ -436,5 +466,80 @@ pub enum Violation {
     EmptyDynamicSegment {
         /// Program header index.
         index: u64,
+    },
+    /// A GNU version section without `SHF_ALLOC`.
+    VersionSectionNotAlloc {
+        /// The section.
+        section: u64,
+    },
+    /// A version definition or requirement section whose `sh_link` is not a `SHT_STRTAB` section.
+    VersionLinkNotStringTable {
+        /// The section.
+        section: u64,
+        /// Its `sh_link`.
+        link: u32,
+    },
+    /// The `versym` section does not hold one Half per symbol of the dynamic symbol table.
+    VersymSize {
+        /// The `versym` section.
+        section: u64,
+        /// Its size in bytes.
+        got: u64,
+        /// Two bytes per dynamic symbol.
+        expected: u64,
+    },
+    /// A `versym` index above 1 that no definition and no requirement has. The first only.
+    VersymUnknownIndex {
+        /// The `versym` section.
+        section: u64,
+        /// The dynamic symbol index.
+        symbol: u64,
+        /// The version index, without the hidden bit.
+        index: u16,
+    },
+    /// A version chain does not have the number of entries `DT_VERDEFNUM` or `DT_VERNEEDNUM` gives.
+    VersionEntryCount {
+        /// The section.
+        section: u64,
+        /// Entries in the chain.
+        got: u64,
+        /// The dynamic tag's value.
+        expected: u64,
+    },
+    /// A name chain is not as long as `vd_cnt` or `vn_cnt` says. The first only, per section.
+    VersionNameCount {
+        /// The section.
+        section: u64,
+        /// The offset of the definition or requirement.
+        offset: u64,
+        /// The count field.
+        cnt: u16,
+        /// Entries in the chain.
+        got: u64,
+    },
+    /// A version chain could not be walked to its end (an entry outside the section, a short link, or more than
+    /// `Limits::max_version_entries` entries), so rules about it were not all checked.
+    VersionChainUnreadable {
+        /// The section.
+        section: u64,
+    },
+    /// A GNU hash table with `nbuckets` 0 finds nothing (`gnu-gabi`, "Hashes").
+    GnuHashNoBuckets,
+    /// A GNU hash table whose number of bloom words is zero or not a power of two (`gnu-gabi`: the bit count is one).
+    GnuHashBloomWords {
+        /// `bitmask-words` in the file.
+        words: u32,
+    },
+    /// A non-zero bucket naming a symbol below `symoffset`, which the table does not cover (`gnu-gabi`). The first only.
+    GnuHashBucketBelowSymoffset {
+        /// The bucket.
+        bucket: u32,
+        /// The symbol index it holds.
+        index: u32,
+    },
+    /// The chain of the highest bucket reaches the end of the table's bytes without a word marked last (`gnu-gabi`).
+    GnuHashChainUnterminated {
+        /// The symbol index that chain starts at.
+        index: u32,
     },
 }
