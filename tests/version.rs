@@ -478,13 +478,22 @@ fn the_entry_cap_bounds_every_walk() {
     let limits = low(8);
     let elf = Elf::parse_with(&img, &limits).unwrap();
     assert!(elf.symbol_versions().unwrap().unwrap().get(6).is_ok());
-    // A violations pass counts definitions with their names (7) and requirements with theirs (5) separately.
-    let elf = Elf::parse_with(&img, &low(7)).unwrap();
+    // A violations pass counts definitions with their names (7) and requirements with theirs (5) from one budget,
+    // so it is clean only when the lookup fits too.
+    let elf = Elf::parse_with(&img, &low(12)).unwrap();
     assert_eq!(elf.version_violations(), []);
+    let elf = Elf::parse_with(&img, &low(7)).unwrap();
+    assert_eq!(
+        elf.version_violations(),
+        [Violation::VersionChainUnreadable { section: S_NEED }]
+    );
     let elf = Elf::parse_with(&img, &low(6)).unwrap();
     assert_eq!(
         elf.version_violations(),
-        [Violation::VersionChainUnreadable { section: S_DEF }]
+        [
+            Violation::VersionChainUnreadable { section: S_DEF },
+            Violation::VersionChainUnreadable { section: S_NEED },
+        ]
     );
 }
 
@@ -1003,4 +1012,28 @@ fn symbol_versions_agree_with_readelf() {
     let shown: Vec<_> = bad.iter().take(30).collect();
     assert!(bad.is_empty(), "{} files disagree: {shown:#?}", bad.len());
     assert!(count.versioned_files > 100 && count.at > 0 && count.at_at > 0);
+}
+
+#[test]
+fn an_unreadable_version_section_is_reported() {
+    for spec in all_specs() {
+        let img = Img::new(&spec).build();
+        let (size_at, word, entry) = if spec.is32() {
+            (20, 4, 40)
+        } else {
+            (32, 8, 64)
+        };
+        let shoff = usize::try_from(Elf::parse(&img).unwrap().header.shoff).unwrap();
+        for section in [u64::from(S_STR), S_VERSYM, S_DEF, S_NEED] {
+            let mut bad = img.clone();
+            let at = shoff + usize::try_from(section).unwrap() * entry + size_at;
+            spec.put(&mut bad, at, 0xffff_ffff, word);
+            let found = Elf::parse(&bad).unwrap().version_violations();
+
+            assert!(
+                found.contains(&Violation::SectionUnreadable { section }),
+                "{section}: {found:?}"
+            );
+        }
+    }
 }

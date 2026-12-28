@@ -1,7 +1,31 @@
-//! Read-only, sans-I/O ELF reader: ident, headers, program and section headers, strings, symbols, notes, dynamic; hands out section bytes, never parses DWARF
+//! Read-only, sans-I/O reader for ELF files: the header, program and section headers, string and symbol tables,
+//! relocations, notes, the dynamic section, `SysV` and GNU hash tables, GNU symbol versions and build ids.
 //!
-//! M1 reads the identification and the ELF header of both classes and both byte orders and locates the program and
-//! section header tables; M2 reads both tables, segment and section bytes, section names, groups and compression headers; see `ROADMAP.md` for what is built and `docs/sources.md` for where each layout comes from.
+//! The caller supplies the whole file as bytes. Nothing is copied out of it, nothing is decompressed or relocated, and
+//! `DWARF` sections are handed out unread. Counts from the file are checked against the input and against
+//! [`Limits`] before use. Symbol versions are found through the section headers, so a file without a section
+//! table has none to read.
+//!
+//! ```rust
+//! use elfobjkit::{Elf, Error};
+//!
+//! fn dump(bytes: &[u8]) -> Result<(), Error> {
+//!     let elf = Elf::parse(bytes)?;
+//!     for section in elf.section_entries()? {
+//!         let name = section.name?.map(String::from_utf8_lossy);
+//!         println!("{} {name:?}", section.index);
+//!     }
+//!     if let Some(table) = elf.symtab()? {
+//!         for symbol in table.iter() {
+//!             println!("{:?}", table.name(&symbol)?.map(String::from_utf8_lossy));
+//!         }
+//!     }
+//!     Ok(())
+//! }
+//! ```
+//!
+//! Where each layout comes from is recorded in
+//! [`docs/sources.md`](https://github.com/b1tninja-labs/elfobjkit/blob/main/docs/sources.md).
 
 pub mod debug;
 pub mod dynamic;

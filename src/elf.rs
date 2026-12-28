@@ -89,7 +89,7 @@ impl Group<'_> {
 /// A parsed ELF file borrowing the caller's bytes. Parsing reads the header only; each table is located (and checked
 /// against the buffer and the caps) once, and a table that cannot be located gives its error when it is asked for, so
 /// a damaged program header table does not hide the sections.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Elf<'a> {
     pub(crate) bytes: &'a [u8],
     /// The ELF header.
@@ -103,6 +103,17 @@ pub struct Elf<'a> {
     /// For each `sh_link` value, the index of the first `SHT_SYMTAB_SHNDX` section naming it; built at the first symbol
     /// table request so each later one is a lookup (at most one entry per section header).
     pub(crate) shndx_links: OnceLock<std::collections::BTreeMap<u32, u64>>,
+}
+
+/// Prints the header, the caps and the length of the input, never the input itself.
+impl std::fmt::Debug for Elf<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Elf")
+            .field("len", &self.bytes.len())
+            .field("header", &self.header)
+            .field("limits", &self.limits)
+            .finish_non_exhaustive()
+    }
 }
 
 impl<'a> Elf<'a> {

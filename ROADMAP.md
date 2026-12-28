@@ -413,4 +413,4 @@ field unchecked; tables are read lazily, one entry at a time, from the borrowed 
 - **D11, two rules `readelf` has and the crate lacked** (found by the second comparison): done 2026-12-19, rows `shdr.dynamic-link` and
   `phdr.empty-segments`; the comparison now asserts that the crate and `readelf` agree on both.
 - **D9, registration.** Registering this project in `PORTFOLIO.md` and `projecthub` is the coordinator's step; not done
-  here. No GitHub repository was created and nothing was pushed.
+  here. Since then the GitHub repository was created and `0.0.1` published as a name placeholder.

@@ -16,12 +16,9 @@ use std::collections::BTreeMap;
 use std::marker::PhantomData;
 use std::sync::OnceLock;
 
-/// `SHT_GNU_verdef`: version definitions.
-pub const SHT_GNU_VERDEF: u32 = 0x6fff_fffd;
-/// `SHT_GNU_verneed`: version requirements.
-pub const SHT_GNU_VERNEED: u32 = 0x6fff_fffe;
-/// `SHT_GNU_versym`: one Half per dynamic symbol.
-pub const SHT_GNU_VERSYM: u32 = 0x6fff_ffff;
+pub use crate::gnu::SHT_GNU_VERDEF;
+pub use crate::gnu::SHT_GNU_VERNEED;
+pub use crate::gnu::SHT_GNU_VERSYM;
 /// `DT_VERSYM`: address of the version symbol table (AAELF32).
 pub const DT_VERSYM: i64 = 0x6fff_fff0;
 /// `DT_VERDEF`: address of the version definitions (AAELF32).
@@ -449,7 +446,8 @@ pub enum VersionRef<'a> {
         /// `vna_flags`.
         flags: u16,
     },
-    /// A raw entry of [`VER_NDX_LORESERVE`] or above.
+    /// A raw entry of [`VER_NDX_LORESERVE`] or above. The hidden bit is part of the comparison, so a hidden symbol
+    /// whose index is 0x7f00 or more reads as this too.
     Reserved,
     /// No definition and no requirement has this index.
     Unknown,
@@ -648,10 +646,11 @@ struct Checked {
     aux_count: Option<(u64, u16, u64)>,
 }
 
-/// Walks a top-level chain and every name chain, all from one budget.
+/// Walks a top-level chain and every name chain, taking each entry from `left`.
 fn check_chain<'a, E: ChainEntry, A: ChainEntry>(
     top: Chain<'a, E>,
     cap: u64,
+    left: &mut u64,
     mut aux: impl FnMut(&E) -> (u64, u16, Chain<'a, A>),
     mut seen: impl FnMut(&E, Option<&A>),
 ) -> Checked {
@@ -659,10 +658,10 @@ fn check_chain<'a, E: ChainEntry, A: ChainEntry>(
         count: None,
         aux_count: None,
     };
-    let (mut left, mut count) = (cap, 0u64);
+    let mut count = 0u64;
     for e in top {
         let Ok(e) = e else { return out };
-        if spend(&mut left, cap).is_err() {
+        if spend(left, cap).is_err() {
             return out;
         }
         count += 1;
@@ -671,7 +670,7 @@ fn check_chain<'a, E: ChainEntry, A: ChainEntry>(
         let mut n = 0u64;
         for a in names {
             let Ok(a) = a else { return out };
-            if spend(&mut left, cap).is_err() {
+            if spend(left, cap).is_err() {
                 return out;
             }
             n += 1;
@@ -778,42 +777,28 @@ impl<'a> Elf<'a> {
     /// * every `versym` index above 1 is that of a definition or a requirement (the first offender only; not checked
     ///   when a chain cannot be walked).
     ///
-    /// Per-entry rules report the first offender only.
+    /// Per-entry rules report the first offender only. A section header table, version section or linked string table
+    /// that cannot be read is reported too, so an empty list never means unread. Both chains are walked from one
+    /// `Limits::max_version_entries` budget, as [`SymbolVersions::get`] walks them.
     #[must_use]
     pub fn version_violations(&self) -> Vec<Violation> {
+        if self.section_headers().is_err() {
+            return vec![Violation::SectionHeaderTableUnreadable];
+        }
         let mut v = Vec::new();
         let dynamic = self.dynamic().ok().flatten();
         let cap = self.limits.max_version_entries;
         let mut known = IndexSet([0; 512]);
         let mut complete = true;
-        for sh_type in [SHT_GNU_VERDEF, SHT_GNU_VERNEED, SHT_GNU_VERSYM] {
-            let Ok(Some((section, sh))) = self.version_header(sh_type) else {
-                continue;
-            };
-            if sh.flags & SHF_ALLOC == 0 {
-                v.push(Violation::VersionSectionNotAlloc { section });
-            }
-            if sh_type == SHT_GNU_VERSYM {
-                continue;
-            }
-            let linked_strtab = self
-                .section_headers()
-                .ok()
-                .and_then(|s| s.get(u64::from(sh.link)))
-                .is_some_and(|s| s.sh_type == SHT_STRTAB);
-            if !linked_strtab {
-                v.push(Violation::VersionLinkNotStringTable {
-                    section,
-                    link: sh.link,
-                });
-            }
-        }
+        let mut left = cap;
+        self.version_section_violations(&mut v);
         let mut chains: [Option<(u64, i64, Checked)>; 2] = [None, None];
         match self.version_definitions() {
             Ok(Some(t)) => {
                 let checked = check_chain(
                     t.iter(),
                     cap,
+                    &mut left,
                     |d| (d.offset, d.cnt, t.aux(d)),
                     |d, a: Option<&Verdaux>| {
                         if a.is_none() {
@@ -831,6 +816,7 @@ impl<'a> Elf<'a> {
                 let checked = check_chain(
                     t.iter(),
                     cap,
+                    &mut left,
                     |n| (n.offset, n.cnt, t.aux(n)),
                     |_, a: Option<&Vernaux>| {
                         if let Some(a) = a {
@@ -869,6 +855,46 @@ impl<'a> Elf<'a> {
         }
         self.versym_violations(complete.then_some(&known), &mut v);
         v
+    }
+
+    /// The rules about the version sections themselves and their string tables.
+    fn version_section_violations(&self, v: &mut Vec<Violation>) {
+        let mut unreadable = Vec::new();
+        for sh_type in [SHT_GNU_VERDEF, SHT_GNU_VERNEED, SHT_GNU_VERSYM] {
+            let Ok(Some((section, sh))) = self.version_header(sh_type) else {
+                continue;
+            };
+            if sh.flags & SHF_ALLOC == 0 {
+                v.push(Violation::VersionSectionNotAlloc { section });
+            }
+            if self.section_bytes(&sh).is_err() {
+                unreadable.push(section);
+            }
+            if sh_type == SHT_GNU_VERSYM {
+                continue;
+            }
+            let linked_strtab = self
+                .section_headers()
+                .ok()
+                .and_then(|s| s.get(u64::from(sh.link)))
+                .filter(|s| s.sh_type == SHT_STRTAB);
+            if linked_strtab.is_some_and(|s| self.section_bytes(&s).is_err()) {
+                unreadable.push(u64::from(sh.link));
+            }
+            if linked_strtab.is_none() {
+                v.push(Violation::VersionLinkNotStringTable {
+                    section,
+                    link: sh.link,
+                });
+            }
+        }
+        unreadable.sort_unstable();
+        unreadable.dedup();
+        v.extend(
+            unreadable
+                .into_iter()
+                .map(|section| Violation::SectionUnreadable { section }),
+        );
     }
 
     fn versym_violations(&self, known: Option<&IndexSet>, v: &mut Vec<Violation>) {

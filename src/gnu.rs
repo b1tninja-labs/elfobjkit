@@ -15,6 +15,7 @@ use crate::note::{Note, Notes};
 use crate::phdr::ProgramHeader;
 use crate::rd::Rd;
 use crate::shdr::SectionHeader;
+use crate::version::{DT_VERDEF, DT_VERDEFNUM, DT_VERNEED, DT_VERNEEDNUM, DT_VERSYM};
 
 /// `PT_GNU_EH_FRAME` (the same number as `PT_SUNW_EH_FRAME`).
 pub const PT_GNU_EH_FRAME: u32 = 0x6474_e550;
@@ -124,7 +125,7 @@ impl SectionHeader {
 }
 
 impl DynEntry {
-    /// The GNU name of the tag without `DT_` (G3); `None` for every other tag.
+    /// The GNU name of the tag without `DT_` (G3, and G11 for the version tags); `None` for every other tag.
     #[must_use]
     pub const fn gnu_tag_name(&self) -> Option<&'static str> {
         Some(match self.tag {
@@ -135,19 +136,25 @@ impl DynEntry {
             DT_GNU_HASH => "GNU_HASH",
             DT_GNU_CONFLICT => "GNU_CONFLICT",
             DT_GNU_LIBLIST => "GNU_LIBLIST",
+            DT_VERSYM => "VERSYM",
+            DT_VERDEF => "VERDEF",
+            DT_VERDEFNUM => "VERDEFNUM",
+            DT_VERNEED => "VERNEED",
+            DT_VERNEEDNUM => "VERNEEDNUM",
             _ => return None,
         })
     }
 
-    /// How a GNU tag's `d_un` is read (G3); `None` for every other tag. [`DynEntry::kind`] stays
+    /// How a GNU tag's `d_un` is read (G3, G11); `None` for every other tag. [`DynEntry::kind`] stays
     /// [`TagKind::Unspecified`] for these: they are above the gABI's operating-system range.
     #[must_use]
     pub const fn gnu_tag_kind(&self) -> Option<TagKind> {
         Some(match self.tag {
-            DT_GNU_FLAGS_1 | DT_GNU_PRELINKED | DT_GNU_CONFLICTSZ | DT_GNU_LIBLISTSZ => {
-                TagKind::Value
+            DT_GNU_FLAGS_1 | DT_GNU_PRELINKED | DT_GNU_CONFLICTSZ | DT_GNU_LIBLISTSZ
+            | DT_VERDEFNUM | DT_VERNEEDNUM => TagKind::Value,
+            DT_GNU_HASH | DT_GNU_CONFLICT | DT_GNU_LIBLIST | DT_VERSYM | DT_VERDEF | DT_VERNEED => {
+                TagKind::Address
             }
-            DT_GNU_HASH | DT_GNU_CONFLICT | DT_GNU_LIBLIST => TagKind::Address,
             _ => return None,
         })
     }

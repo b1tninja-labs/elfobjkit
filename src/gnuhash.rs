@@ -22,10 +22,8 @@ use crate::phdr::PT_LOAD;
 use crate::rd::Rd;
 use crate::shdr::SectionHeader;
 
-/// `DT_GNU_HASH` (`gnu-gabi`): the address of the GNU hash table.
-pub const DT_GNU_HASH: i64 = 0x6fff_fef5;
-/// `SHT_GNU_HASH` (`gnu-gabi`): a section holding the GNU hash table.
-pub const SHT_GNU_HASH: u32 = 0x6fff_fff6;
+pub use crate::gnu::DT_GNU_HASH;
+pub use crate::gnu::SHT_GNU_HASH;
 
 /// Bytes of the four metadata words.
 const HEADER: u64 = 16;

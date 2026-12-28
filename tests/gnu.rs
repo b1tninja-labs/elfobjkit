@@ -174,6 +174,11 @@ fn dynamic_tag_names_and_kinds() {
         (0x6fff_fef5, "GNU_HASH", TagKind::Address),
         (0x6fff_fef8, "GNU_CONFLICT", TagKind::Address),
         (0x6fff_fef9, "GNU_LIBLIST", TagKind::Address),
+        (0x6fff_fff0, "VERSYM", TagKind::Address),
+        (0x6fff_fffc, "VERDEF", TagKind::Address),
+        (0x6fff_fffd, "VERDEFNUM", TagKind::Value),
+        (0x6fff_fffe, "VERNEED", TagKind::Address),
+        (0x6fff_ffff, "VERNEEDNUM", TagKind::Value),
     ];
     for (tag, name, kind) in named {
         let e = DynEntry { tag, value: 0 };
