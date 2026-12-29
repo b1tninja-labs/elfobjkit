@@ -5,7 +5,7 @@ use crate::elf::Elf;
 use crate::error::{Error, Violation};
 use crate::ident::{Class, Data};
 use crate::rd::Rd;
-use crate::shdr::{SHT_DYNSYM, SHT_SYMTAB, SHT_SYMTAB_SHNDX, SectionHeader, SectionHeaders};
+use crate::shdr::{SHT_DYNSYM, SHT_SYMTAB, SHT_SYMTAB_SHNDX, SectionHeader};
 use crate::strtab::{lookup, terminated_len};
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
@@ -242,29 +242,6 @@ fn trunc(entry: &[u8]) -> Error {
     }
 }
 
-/// The sections of one type, in table order, with their indices; read lazily.
-#[derive(Debug, Clone)]
-pub struct SectionsOfType<'a> {
-    shs: SectionHeaders<'a>,
-    sh_type: u32,
-    next: u64,
-}
-
-impl Iterator for SectionsOfType<'_> {
-    type Item = (u64, SectionHeader);
-
-    fn next(&mut self) -> Option<Self::Item> {
-        loop {
-            let i = self.next;
-            let sh = self.shs.get(i)?;
-            self.next = i.saturating_add(1);
-            if sh.sh_type == self.sh_type {
-                return Some((i, sh));
-            }
-        }
-    }
-}
-
 /// A symbol table section: its entries, read lazily, and the sections it names through `sh_link` (E13).
 #[derive(Debug, Clone)]
 pub struct SymbolTable<'a> {
@@ -467,19 +444,6 @@ impl<'a> SymbolTable<'a> {
 }
 
 impl<'a> Elf<'a> {
-    /// The sections of type `sh_type`, found by type and never by name (E10, E16), in table order.
-    ///
-    /// # Errors
-    ///
-    /// The errors of [`Elf::section_headers`].
-    pub fn sections_of_type(&self, sh_type: u32) -> Result<SectionsOfType<'a>, Error> {
-        Ok(SectionsOfType {
-            shs: self.section_headers()?,
-            sh_type,
-            next: 0,
-        })
-    }
-
     /// The symbol table in section `index`, which must be `SHT_SYMTAB` or `SHT_DYNSYM`. The linked string table and
     /// extended section-index section are located now, but their problems are reported when a name or an escape is
     /// asked for, not here.
@@ -488,7 +452,7 @@ impl<'a> Elf<'a> {
     ///
     /// The errors of [`Elf::section_headers`], [`Error::IndexOutOfRange`], [`Error::NotSymbolTable`] and
     /// [`Error::OutOfBounds`] for the table's bytes.
-    pub fn symbol_table(&self, index: u64) -> Result<SymbolTable<'a>, Error> {
+    pub fn symbol_table_at(&self, index: u64) -> Result<SymbolTable<'a>, Error> {
         let shs = self.section_headers()?;
         let header = shs.get(index).ok_or(Error::IndexOutOfRange {
             what: "symbol table",
@@ -516,7 +480,7 @@ impl<'a> Elf<'a> {
         self.table_from(index, header, shndx)
     }
 
-    /// [`Elf::symbol_table`] once the header is read and the `SHT_SYMTAB_SHNDX` section linked to it is found.
+    /// [`Elf::symbol_table_at`] once the header is read and the `SHT_SYMTAB_SHNDX` section linked to it is found.
     fn table_from(
         &self,
         index: u64,
@@ -552,7 +516,7 @@ impl<'a> Elf<'a> {
     ///
     /// # Errors
     ///
-    /// As [`Elf::symbol_table`].
+    /// As [`Elf::symbol_table_at`].
     pub fn symtab(&self) -> Result<Option<SymbolTable<'a>>, Error> {
         self.first_table(SHT_SYMTAB)
     }
@@ -561,14 +525,14 @@ impl<'a> Elf<'a> {
     ///
     /// # Errors
     ///
-    /// As [`Elf::symbol_table`].
+    /// As [`Elf::symbol_table_at`].
     pub fn dynsym(&self) -> Result<Option<SymbolTable<'a>>, Error> {
         self.first_table(SHT_DYNSYM)
     }
 
     fn first_table(&self, sh_type: u32) -> Result<Option<SymbolTable<'a>>, Error> {
         match self.sections_of_type(sh_type)?.next() {
-            Some((i, _)) => self.symbol_table(i).map(Some),
+            Some((i, _)) => self.symbol_table_at(i).map(Some),
             None => Ok(None),
         }
     }

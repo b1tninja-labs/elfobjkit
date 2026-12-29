@@ -17,6 +17,7 @@ use std::sync::OnceLock;
 
 /// A parsed compression header and the compressed bytes that follow it (E14). Nothing is decompressed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Compression<'a> {
     /// `ch_type`: 1 is zlib.
     pub ch_type: u32,
@@ -58,8 +59,8 @@ impl Group<'_> {
 
     /// Number of member section indices.
     #[must_use]
-    pub const fn len(&self) -> usize {
-        self.members.len() / 4
+    pub const fn len(&self) -> u64 {
+        (self.members.len() / 4) as u64
     }
 
     /// Whether the group has no members.
@@ -70,8 +71,8 @@ impl Group<'_> {
 
     /// Member `i` (a section header index), or `None` past the end.
     #[must_use]
-    pub fn member(&self, i: usize) -> Option<u32> {
-        let off = i.checked_mul(4)?;
+    pub fn member(&self, i: u64) -> Option<u32> {
+        let off = usize::try_from(i).ok()?.checked_mul(4)?;
         Rd {
             b: self.members,
             data: self.data,
@@ -92,8 +93,7 @@ impl Group<'_> {
 #[derive(Clone)]
 pub struct Elf<'a> {
     pub(crate) bytes: &'a [u8],
-    /// The ELF header.
-    pub header: Header,
+    pub(crate) header: Header,
     pub(crate) limits: Limits,
     program: Result<Option<Table>, Error>,
     sections: Result<Option<Table>, Error>,
@@ -117,6 +117,12 @@ impl std::fmt::Debug for Elf<'_> {
 }
 
 impl<'a> Elf<'a> {
+    /// The ELF header.
+    #[must_use]
+    pub const fn header(&self) -> &Header {
+        &self.header
+    }
+
     /// Parses with the default caps.
     ///
     /// # Errors

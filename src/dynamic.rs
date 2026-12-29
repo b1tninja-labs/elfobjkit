@@ -279,6 +279,7 @@ impl DynFlags {
 /// An address and size pair from the dynamic table, returned as the file gives it: not mapped, not resolved, not
 /// applied (E25, E27).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct AddrSize {
     /// The virtual address (`d_ptr`).
     pub addr: u64,

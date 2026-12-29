@@ -201,7 +201,7 @@ fn check(path: &str, elf: &Elf<'_>, t: &mut Totals) {
         Ok(h) => h.unwrap(),
         Err(e) => return t.problems.push(format!("{path}: section: {e}")),
     };
-    let syms = match elf.symbol_table(u64::from(sh.link)) {
+    let syms = match elf.symbol_table_at(u64::from(sh.link)) {
         Ok(s) => s,
         Err(e) => return t.problems.push(format!("{path}: sh_link symbols: {e}")),
     };

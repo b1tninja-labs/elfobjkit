@@ -412,5 +412,10 @@ field unchecked; tables are read lazily, one entry at a time, from the borrowed 
   Fetch the document or leave it.
 - **D11, two rules `readelf` has and the crate lacked** (found by the second comparison): done 2026-12-19, rows `shdr.dynamic-link` and
   `phdr.empty-segments`; the comparison now asserts that the crate and `readelf` agree on both.
+- **D12, the public API before 0.1.0.** Done 2026-12-29, decided by the owner: `Limits` and the result types likely to
+  grow are `non_exhaustive`; `Elf::header` is read through a method; `Table` and the two locators that return it are
+  private (`Header::section_names_index` stays public); `elfobjkit::name` is gone; `symbol_table` is `symbol_table_at`;
+  relocation and group indices are `u64`; the `debug` module is `section` and holds `SectionsOfType`. Test ids in this
+  file keep the `debug::` prefix of `tests/debug.rs`.
 - **D9, registration.** Registering this project in `PORTFOLIO.md` and `projecthub` is the coordinator's step; not done
   here. Since then the GitHub repository was created and `0.0.1` published as a name placeholder.

@@ -482,9 +482,10 @@ fn build_id_has_one_note_budget_for_all_walks() {
         let id = note(&spec, 4, b"GNU", 3, &[1; 4]);
         let v = image(&spec, &[(two.clone(), 4), (two, 4)], &[(id, 4)]);
         let with = |max_notes| {
-            let limits = Limits {
-                max_notes,
-                ..Limits::default()
+            let limits = {
+                let mut limits = Limits::default();
+                limits.max_notes = max_notes;
+                limits
             };
             Elf::parse_with(&v, &limits).unwrap().build_id()
         };

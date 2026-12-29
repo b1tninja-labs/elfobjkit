@@ -1,4 +1,4 @@
-//! Section bytes by name, for `dwarfkit` (E16, E14). Any section is handed out as plain bytes with its byte order and its
+//! Sections by name and by type. By name is for `dwarfkit` (E16, E14): Any section is handed out as plain bytes with its byte order and its
 //! `SHF_COMPRESSED` bit visible: `.debug_*` and `.zdebug_*` get no special treatment, and nothing is decoded or
 //! decompressed here.
 
@@ -9,6 +9,7 @@ use crate::shdr::{SHF_COMPRESSED, SectionHeader, SectionHeaders};
 
 /// One section header with its index and name (the name lookup may fail on its own).
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct SectionEntry<'a> {
     /// The section header index.
     pub index: u64,
@@ -41,8 +42,32 @@ impl<'a> Iterator for SectionEntries<'_, 'a> {
     }
 }
 
+/// The sections of one type, in table order, with their indices; read lazily.
+#[derive(Debug, Clone)]
+pub struct SectionsOfType<'a> {
+    shs: SectionHeaders<'a>,
+    sh_type: u32,
+    next: u64,
+}
+
+impl Iterator for SectionsOfType<'_> {
+    type Item = (u64, SectionHeader);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            let i = self.next;
+            let sh = self.shs.get(i)?;
+            self.next = i.saturating_add(1);
+            if sh.sh_type == self.sh_type {
+                return Some((i, sh));
+            }
+        }
+    }
+}
+
 /// A section found by name: its bytes exactly as the file holds them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct NamedSection<'a> {
     /// The section header index.
     pub index: u64,
@@ -60,6 +85,19 @@ pub struct NamedSection<'a> {
 }
 
 impl<'a> Elf<'a> {
+    /// The sections of type `sh_type`, found by type and never by name (E10, E16), in table order.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`Elf::section_headers`].
+    pub fn sections_of_type(&self, sh_type: u32) -> Result<SectionsOfType<'a>, Error> {
+        Ok(SectionsOfType {
+            shs: self.section_headers()?,
+            sh_type,
+            next: 0,
+        })
+    }
+
     /// Every section with its name, in table order.
     ///
     /// # Errors

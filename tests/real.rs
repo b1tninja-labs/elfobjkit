@@ -191,8 +191,8 @@ fn same_notes(walk: elfobjkit::note::Notes<'_>, bytes: &[u8], hand: &[HandNote])
 #[allow(clippy::too_many_lines)]
 fn analyze_m3(elf: &Elf<'_>, r: &mut FileResult) {
     use elfobjkit::note::NotePadding;
-    let msb = elf.header.ident.data == Data::Msb;
-    let class = match elf.header.ident.class {
+    let msb = elf.header().ident.data == Data::Msb;
+    let class = match elf.header().ident.class {
         Class::Elf32 => "ELF32",
         Class::Elf64 => "ELF64",
     };
@@ -208,8 +208,7 @@ fn analyze_m3(elf: &Elf<'_>, r: &mut FileResult) {
             match elf.relocations(&sh) {
                 Ok(Some(rs)) => {
                     r.item_keys.push(("relocation sections".into(), 1));
-                    r.item_keys
-                        .push(("relocation entries".into(), rs.len() as u64));
+                    r.item_keys.push(("relocation entries".into(), rs.len()));
                     for rel in rs.iter() {
                         let _ = (rel.r_type, rel.symbol);
                     }
@@ -351,7 +350,7 @@ fn analyze(path: &Path, bytes: &[u8]) -> FileResult {
             return r;
         }
     };
-    let h = &elf.header;
+    let h = &elf.header();
     let class = h.ident.class;
     let d = derived(class);
     r.file_keys.push(format!(

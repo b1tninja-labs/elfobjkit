@@ -235,7 +235,7 @@ fn compare_notes(t: &mut Tally, path: &str, elf: &Elf<'_>, l: &Listing) {
             match props.collect::<Result<Vec<_>, _>>() {
                 Ok(ours) => match detail.strip_prefix("Properties: ") {
                     Some(theirs) => {
-                        compare_properties(t, path, elf.header.machine, &ours, theirs);
+                        compare_properties(t, path, elf.header().machine, &ours, theirs);
                     }
                     None => t.mismatches.push(format!("{path}: readelf {detail:?}")),
                 },

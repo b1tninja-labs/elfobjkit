@@ -19,8 +19,14 @@ pub const MAX_NAME_LEN: u64 = 65_536;
 /// version index is 15 bits.
 pub const MAX_VERSION_ENTRIES: u64 = 65_536;
 
-/// The caps. Build with [`Limits::default`] and lower a field.
+/// The caps. Take [`Limits::default`] and assign the fields to change:
+///
+/// ```
+/// let mut limits = elfobjkit::Limits::default();
+/// limits.max_notes = 16;
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Limits {
     /// Section headers.
     pub max_sections: u64,
@@ -34,8 +40,7 @@ pub struct Limits {
     pub max_scanned_symbols: u64,
     /// Bytes in one name, without its NUL.
     pub max_name_len: u64,
-    /// GNU version entries per chain walk, and together in one lookup table or violations pass. Adding this field
-    /// breaks code that builds `Limits` without `..Limits::default()`.
+    /// GNU version entries per chain walk, and together in one lookup table or violations pass.
     pub max_version_entries: u64,
 }
 

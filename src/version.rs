@@ -425,11 +425,13 @@ impl<'a> IntoIterator for &VerneedTable<'a> {
 
 /// What a dynamic symbol's version index refers to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum VersionRef<'a> {
     /// Index 0: the symbol is local to the object.
     Local,
     /// Index 1: global, with the base version.
     Global,
+    #[non_exhaustive]
     /// A version this file defines.
     Defined {
         /// The version's name; `None` when the definition has no name entry.
@@ -437,6 +439,7 @@ pub enum VersionRef<'a> {
         /// `vd_flags`.
         flags: u16,
     },
+    #[non_exhaustive]
     /// A version this file requires from another.
     Needed {
         /// The version's name.
@@ -455,6 +458,7 @@ pub enum VersionRef<'a> {
 
 /// The version of one dynamic symbol.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct SymbolVersion<'a> {
     /// The `versym` entry as it stands.
     pub raw: u16,

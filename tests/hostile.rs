@@ -13,6 +13,20 @@ use elfobjkit::shdr::{
 use elfobjkit::shdr::{SHT_DYNAMIC, SHT_DYNSYM, SHT_HASH, SHT_NOTE, SHT_RELA};
 use elfobjkit::{Elf, Error, Header, Limits};
 
+/// The number of program headers under `limits`: `None` when the file has no table.
+fn programs(img: &[u8], limits: &Limits) -> Result<Option<u64>, Error> {
+    let elf = Elf::parse_with(img, limits).unwrap();
+    elf.program_headers()
+        .map(|t| (!t.is_empty()).then(|| t.len()))
+}
+
+/// The number of section headers under `limits`: `None` when the file has no table.
+fn sections(img: &[u8], limits: &Limits) -> Result<Option<u64>, Error> {
+    let elf = Elf::parse_with(img, limits).unwrap();
+    elf.section_headers()
+        .map(|t| (!t.is_empty()).then(|| t.len()))
+}
+
 #[test]
 fn counts_beyond_the_buffer_are_refused() {
     for base in [Spec::elf32(), Spec::elf64()] {
@@ -21,9 +35,8 @@ fn counts_beyond_the_buffer_are_refused() {
         s.phoff = 64;
         s.phnum = 0xffff;
         let img = s.image(200);
-        let h = Header::parse(&img).unwrap();
         assert!(matches!(
-            h.program_table(&img, &Limits::default()),
+            programs(&img, &Limits::default()),
             Err(Error::OutOfBounds {
                 what: "program header table",
                 ..
@@ -34,9 +47,8 @@ fn counts_beyond_the_buffer_are_refused() {
         s.shoff = 64;
         s.shnum = 0xffff;
         let img = s.image(200);
-        let h = Header::parse(&img).unwrap();
         assert!(matches!(
-            h.section_table(&img, &Limits::default()),
+            sections(&img, &Limits::default()),
             Err(Error::OutOfBounds {
                 what: "section header table",
                 ..
@@ -54,17 +66,17 @@ fn caps_are_named_and_lowerable() {
     assert_eq!(d.max_notes, MAX_NOTES);
     assert_eq!(MAX_PROGRAM_HEADERS, 0xffff);
 
-    let low = Limits {
-        max_program_headers: 1,
-        max_sections: 2,
-        ..Limits::default()
+    let low = {
+        let mut limits = Limits::default();
+        limits.max_program_headers = 1;
+        limits.max_sections = 2;
+        limits
     };
     let mut s = Spec::elf64();
     (s.phoff, s.phnum, s.shoff, s.shnum) = (64, 2, 64 + 2 * 56, 3);
     let img = s.image(64 + 2 * 56 + 3 * 64);
-    let h = Header::parse(&img).unwrap();
     assert_eq!(
-        h.program_table(&img, &low),
+        programs(&img, &low),
         Err(Error::TooMany {
             what: "program headers",
             count: 2,
@@ -72,7 +84,7 @@ fn caps_are_named_and_lowerable() {
         })
     );
     assert_eq!(
-        h.section_table(&img, &low),
+        sections(&img, &low),
         Err(Error::TooMany {
             what: "sections",
             count: 3,
@@ -80,16 +92,17 @@ fn caps_are_named_and_lowerable() {
         })
     );
     // The default caps accept the same file.
-    assert!(h.program_table(&img, &d).unwrap().is_some());
-    assert!(h.section_table(&img, &d).unwrap().is_some());
+    assert!(programs(&img, &d).unwrap().is_some());
+    assert!(sections(&img, &d).unwrap().is_some());
     // A cap equal to the count is allowed (the cap is a maximum).
-    let exact = Limits {
-        max_program_headers: 2,
-        max_sections: 3,
-        ..d
+    let exact = {
+        let mut limits = d;
+        limits.max_program_headers = 2;
+        limits.max_sections = 3;
+        limits
     };
-    assert!(h.program_table(&img, &exact).unwrap().is_some());
-    assert!(h.section_table(&img, &exact).unwrap().is_some());
+    assert!(programs(&img, &exact).unwrap().is_some());
+    assert!(sections(&img, &exact).unwrap().is_some());
 }
 
 #[test]
@@ -106,16 +119,9 @@ fn offsets_that_wrap_are_refused() {
         s.shoff = big;
         s.shnum = 2;
         let img = s.image(512);
-        let h = Header::parse(&img).unwrap();
         let l = Limits::default();
-        assert!(matches!(
-            h.program_table(&img, &l),
-            Err(Error::OutOfBounds { .. })
-        ));
-        assert!(matches!(
-            h.section_table(&img, &l),
-            Err(Error::OutOfBounds { .. })
-        ));
+        assert!(matches!(programs(&img, &l), Err(Error::OutOfBounds { .. })));
+        assert!(matches!(sections(&img, &l), Err(Error::OutOfBounds { .. })));
     }
     // entsize * count overflows u64 only when the cap is lifted: the product is checked, not wrapped.
     let mut s = Spec::elf64();
@@ -125,13 +131,13 @@ fn offsets_that_wrap_are_refused() {
     let mut img = s.image(64 + 64);
     // 0x8000 * 2^49 is 2^64: a wrapping product would be 0 and the table would seem to fit.
     s.put_shdr0(&mut img, 1 << 49, 0);
-    let h = Header::parse(&img).unwrap();
-    let lifted = Limits {
-        max_sections: u64::MAX,
-        ..Limits::default()
+    let lifted = {
+        let mut limits = Limits::default();
+        limits.max_sections = u64::MAX;
+        limits
     };
     assert!(matches!(
-        h.section_table(&img, &lifted),
+        sections(&img, &lifted),
         Err(Error::OutOfBounds { .. })
     ));
 }
@@ -156,8 +162,8 @@ fn max_values_in_every_offset_field() {
         for img in [s.bytes(), s.image(4096)] {
             let h = Header::parse(&img).unwrap();
             let l = Limits::default();
-            assert!(h.program_table(&img, &l).is_err());
-            assert!(h.section_table(&img, &l).is_err());
+            assert!(programs(&img, &l).is_err());
+            assert!(sections(&img, &l).is_err());
             assert!(h.section_names_index(&img, &l).is_err());
             assert_ne!(h.violations(), Vec::new());
         }
@@ -167,8 +173,8 @@ fn max_values_in_every_offset_field() {
         raw[4] = base.class;
         raw[5] = 2;
         let h = Header::parse(&raw).unwrap();
-        let _ = h.program_table(&raw, &Limits::default());
-        let _ = h.section_table(&raw, &Limits::default());
+        let _ = programs(&raw, &Limits::default());
+        let _ = sections(&raw, &Limits::default());
         let _ = h.section_names_index(&raw, &Limits::default());
     }
 }
@@ -235,7 +241,7 @@ fn exercise(bytes: &[u8]) {
             let _ = (
                 ph.type_name(),
                 ph.type_class(),
-                ph.type_name_for_machine(elf.header.machine),
+                ph.type_name_for_machine(elf.header().machine),
             );
         }
         let _ = phs.get(u64::MAX);
@@ -385,10 +391,9 @@ fn crafted_counts_and_lengths_error_without_allocating() {
         (s.phoff, s.phnum, s.shoff, s.shnum) = (64, 0xffff, 64, 0);
         let mut img = s.image(64 + usize::from(s.shentsize));
         s.put_shdr0(&mut img, u64::from(u32::MAX), 0);
-        let h = Header::parse(&img).unwrap();
-        assert!(h.program_table(&img, &Limits::default()).is_err());
+        assert!(programs(&img, &Limits::default()).is_err());
         assert!(matches!(
-            h.section_table(&img, &Limits::default()),
+            sections(&img, &Limits::default()),
             Err(Error::TooMany { .. })
         ));
     }
@@ -404,14 +409,14 @@ fn exercise_m3(elf: &Elf<'_>) {
             }
             if let Ok(Some(r)) = elf.relocations(&sh) {
                 let _ = r.iter().take(BOUND).count();
-                let _ = r.get(usize::MAX);
+                let _ = r.get(u64::MAX);
             }
             if let Ok(Some(h)) = elf.sysv_hash(&sh) {
                 let _ = h.lookup(b"main", |_| false);
                 let _ = h.lookup(b"", |_| true);
             }
             let _ = elf.string_table(&sh).map(|t| t.get(u64::MAX));
-            let _ = elf.symbol_table(0);
+            let _ = elf.symbol_table_at(0);
             let _ = elf.section_by_name(b".dynamic");
         }
     }
@@ -628,9 +633,10 @@ fn degenerate_notes_dynamic_and_hash_terminate() {
         // 341 whole notes, then the 4 bytes left over give one error item.
         assert!(walked <= n / 12 + 1, "{walked} notes in {n} bytes");
         // The cap, lowered, is an error and the walk ends.
-        let low = Limits {
-            max_notes: 3,
-            ..Limits::default()
+        let low = {
+            let mut limits = Limits::default();
+            limits.max_notes = 3;
+            limits
         };
         let elf3 = Elf::parse_with(&img, &low).unwrap();
         let sh3 = elf3.section_headers().unwrap().get(1).unwrap();
@@ -669,9 +675,10 @@ fn degenerate_notes_dynamic_and_hash_terminate() {
         let elf = Elf::parse(&img).unwrap();
         let d = elf.dynamic().unwrap().unwrap();
         assert_eq!(d.iter().take(1000).count(), 100);
-        let low = Limits {
-            max_dynamic_entries: 10,
-            ..Limits::default()
+        let low = {
+            let mut limits = Limits::default();
+            limits.max_dynamic_entries = 10;
+            limits
         };
         let elf = Elf::parse_with(&img, &low).unwrap();
         assert!(matches!(elf.dynamic(), Err(Error::TooMany { .. })));

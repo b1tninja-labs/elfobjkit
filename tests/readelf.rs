@@ -363,7 +363,7 @@ fn compare_name(f: &mut File<'_>, cat: &'static str, at: &str, ours: &str, their
 
 fn header(f: &mut File<'_>, elf: &Elf<'_>, l: &Listing) {
     const C: &str = "header";
-    let h = &elf.header;
+    let h = &elf.header();
     let get = |k: &str, nth: usize| {
         l.header
             .iter()
@@ -721,7 +721,7 @@ fn symbols(f: &mut File<'_>, elf: &Elf<'_>, l: &Listing, versioned: bool) {
         .collect();
     f.eq(C, "table count", tables.len(), l.symbols.len());
     for (&section, block) in tables.iter().zip(&l.symbols) {
-        let t = match elf.symbol_table(section) {
+        let t = match elf.symbol_table_at(section) {
             Ok(t) => t,
             Err(e) => {
                 f.bad(&format!("symbol_table #{section}: {e}"));
@@ -816,8 +816,8 @@ fn relocations(f: &mut File<'_>, elf: &Elf<'_>, l: &Listing, versioned: bool) {
         return;
     };
     let mips64el = f.machine == EM_MIPS
-        && elf.header.ident.class == Class::Elf64
-        && elf.header.ident.data == Data::Lsb;
+        && elf.header().ident.class == Class::Elf64
+        && elf.header().ident.data == Data::Lsb;
     let ours: Vec<_> = (0u64..)
         .zip(shs.iter())
         .filter(|(_, s)| (s.sh_type == SHT_REL || s.sh_type == SHT_RELA) && s.size != 0)
@@ -836,10 +836,10 @@ fn relocations(f: &mut File<'_>, elf: &Elf<'_>, l: &Listing, versioned: bool) {
             }
         };
         f.eq(C, "entry count", rs.len() as u64, block.declared);
-        f.eq(C, "listed entries", rs.len(), block.lines.len());
+        f.eq(C, "listed entries", rs.len(), block.lines.len() as u64);
         let table = rs
             .symbol_table
-            .and_then(|i| elf.symbol_table(u64::from(i)).ok());
+            .and_then(|i| elf.symbol_table_at(u64::from(i)).ok());
         let dynamic = versioned
             && table
                 .as_ref()
@@ -874,7 +874,7 @@ fn relocations(f: &mut File<'_>, elf: &Elf<'_>, l: &Listing, versioned: bool) {
                 theirs
             } else {
                 f.eq(C, &format!("{at} info"), Some(rel.info), shown_info);
-                let wide = elf.header.ident.class == Class::Elf64;
+                let wide = elf.header().ident.class == Class::Elf64;
                 let from = shown_info.map(|v| if wide { v >> 32 } else { v >> 8 });
                 f.eq(
                     C,
@@ -981,7 +981,7 @@ fn dynamic(f: &mut File<'_>, elf: &Elf<'_>, l: &Listing) {
     }
     f.eq(C, "count", entries.len() as u64, block.declared);
     f.eq(C, "listed entries", entries.len(), block.lines.len());
-    let mask = match elf.header.ident.class {
+    let mask = match elf.header().ident.class {
         Class::Elf32 => u64::from(u32::MAX),
         Class::Elf64 => u64::MAX,
     };
@@ -1176,21 +1176,21 @@ fn compare(path: &str, bytes: &[u8], listing: &str) -> Tally {
             return f.t;
         }
     };
-    f.machine = elf.header.machine;
+    f.machine = elf.header().machine;
     let l = parse_listing(listing);
     let versioned = l
         .sections
         .iter()
         .any(|s| s.fields.trim_start().starts_with("VERSYM"));
-    let class = match elf.header.ident.class {
+    let class = match elf.header().ident.class {
         Class::Elf32 => "ELF32",
         Class::Elf64 => "ELF64",
     };
-    let order = match elf.header.ident.data {
+    let order = match elf.header().ident.data {
         Data::Lsb => "LSB",
         Data::Msb => "MSB",
     };
-    let group = if elf.header.e_type == 1 {
+    let group = if elf.header().e_type == 1 {
         "relocatable"
     } else {
         "linked"

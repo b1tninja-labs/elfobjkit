@@ -183,7 +183,7 @@ fn elf32_sym_fields() {
         };
         let bytes = Img::new(&[S::default(), a, b]).build(&spec);
         let elf = Elf::parse(&bytes).unwrap();
-        let t = elf.symbol_table(1).unwrap();
+        let t = elf.symbol_table_at(1).unwrap();
         assert_eq!(t.entry_size(), 16);
         assert_eq!(t.len(), 3);
         assert_eq!(t.get(0), Some(sym_of(&S::default())));
@@ -215,7 +215,7 @@ fn elf64_sym_fields_info_before_value() {
         };
         let bytes = Img::new(&[S::default(), a, b]).build(&spec);
         let elf = Elf::parse(&bytes).unwrap();
-        let t = elf.symbol_table(1).unwrap();
+        let t = elf.symbol_table_at(1).unwrap();
         assert_eq!(t.entry_size(), 24);
         assert_eq!(t.len(), 3);
         assert_eq!(t.get(1), Some(sym_of(&a)));
@@ -235,7 +235,7 @@ fn count_is_size_over_entry_size() {
             let syms = vec![global(1); n];
             let bytes = Img::new(&syms).build(&spec);
             let elf = Elf::parse(&bytes).unwrap();
-            let t = elf.symbol_table(1).unwrap();
+            let t = elf.symbol_table_at(1).unwrap();
             assert_eq!(t.len(), n as u64, "{n} entries");
             assert_eq!(t.is_empty(), n == 0);
             assert_eq!(t.tail_len(), 0);
@@ -250,11 +250,11 @@ fn symbol_table_errors_are_not_reads() {
     let spec = Spec::elf64();
     // A hostile size that leaves the buffer is an error on access, and nothing is allocated for it.
     let mut bytes = Img::new(&[S::default()]).build(&spec);
-    let shoff = usize::try_from(Elf::parse(&bytes).unwrap().header.shoff).unwrap();
+    let shoff = usize::try_from(Elf::parse(&bytes).unwrap().header().shoff).unwrap();
     spec.put(&mut bytes, shoff + 64 + 32, u64::MAX, 8);
     let elf = Elf::parse(&bytes).unwrap();
     assert!(matches!(
-        elf.symbol_table(1),
+        elf.symbol_table_at(1),
         Err(Error::OutOfBounds {
             what: "section",
             ..
@@ -264,17 +264,17 @@ fn symbol_table_errors_are_not_reads() {
     let bytes = Img::new(&[S::default()]).build(&spec);
     let elf = Elf::parse(&bytes).unwrap();
     assert_eq!(
-        elf.symbol_table(2).map(|_| ()),
+        elf.symbol_table_at(2).map(|_| ()),
         Err(Error::NotSymbolTable {
             sh_type: SHT_STRTAB
         })
     );
     assert_eq!(
-        elf.symbol_table(0).map(|_| ()),
+        elf.symbol_table_at(0).map(|_| ()),
         Err(Error::NotSymbolTable { sh_type: 0 })
     );
     assert_eq!(
-        elf.symbol_table(9).map(|_| ()),
+        elf.symbol_table_at(9).map(|_| ()),
         Err(Error::IndexOutOfRange {
             what: "symbol table",
             index: 9,
@@ -287,7 +287,7 @@ fn symbol_table_errors_are_not_reads() {
     assert_eq!(
         Elf::parse(&img.build(&spec))
             .unwrap()
-            .symbol_table(1)
+            .symbol_table_at(1)
             .map(|t| t.len()),
         Err(Error::NotSymbolTable {
             sh_type: SHT_NOBITS
@@ -312,7 +312,7 @@ fn entsize_zero_or_wrong_is_a_violation() {
             let bytes = img.build(&spec);
             let elf = Elf::parse(&bytes).unwrap();
             // The structure size is used whatever the file says.
-            let t = elf.symbol_table(1).unwrap();
+            let t = elf.symbol_table_at(1).unwrap();
             assert_eq!(t.len(), 3, "entsize {bad}");
             assert_eq!(t.get(2), Some(sym_of(&syms[2])));
             assert_eq!(
@@ -337,7 +337,7 @@ fn partial_tail_entry_is_reported() {
             img.extra = extra;
             let bytes = img.build(&spec);
             let elf = Elf::parse(&bytes).unwrap();
-            let t = elf.symbol_table(1).unwrap();
+            let t = elf.symbol_table_at(1).unwrap();
             assert_eq!(t.len(), 3, "extra {extra}");
             assert_eq!(t.tail_len(), extra as u64);
             assert_eq!(t.get(3), None);
@@ -353,7 +353,7 @@ fn partial_tail_entry_is_reported() {
         let mut img = Img::new(&[]);
         img.extra = 5;
         let bytes = img.build(&spec);
-        let t = Elf::parse(&bytes).unwrap().symbol_table(1).unwrap();
+        let t = Elf::parse(&bytes).unwrap().symbol_table_at(1).unwrap();
         assert_eq!((t.len(), t.tail_len()), (0, 5));
         assert!(t.get(0).is_none());
     }
@@ -409,7 +409,7 @@ fn info_splits_bind_and_type() {
             ..global(1)
         };
         let bytes = Img::new(&[S::default(), a]).build(&spec);
-        let t = Elf::parse(&bytes).unwrap().symbol_table(1).unwrap();
+        let t = Elf::parse(&bytes).unwrap().symbol_table_at(1).unwrap();
         let s = t.get(1).unwrap();
         assert_eq!((s.bind(), s.sym_type()), (2, 12));
     }
@@ -478,7 +478,7 @@ fn gnu_ifunc_value_stays_raw() {
         let bytes = Img::new(&[S::default(), a]).build(&spec);
         let s = Elf::parse(&bytes)
             .unwrap()
-            .symbol_table(1)
+            .symbol_table_at(1)
             .unwrap()
             .get(1)
             .unwrap();
@@ -524,7 +524,7 @@ fn special_indexes_are_named() {
             },
         ];
         let bytes = Img::new(&syms).build(&spec);
-        let t = Elf::parse(&bytes).unwrap().symbol_table(1).unwrap();
+        let t = Elf::parse(&bytes).unwrap().symbol_table_at(1).unwrap();
         let kinds: Vec<_> = t
             .iter()
             .enumerate()
@@ -557,7 +557,7 @@ fn xindex_reads_the_shndx_section() {
         img.shndx = Some(vec![0, 0x0001_2345, 0, 0x0001_ff00]);
         let bytes = img.build(&spec);
         let elf = Elf::parse(&bytes).unwrap();
-        let t = elf.symbol_table(1).unwrap();
+        let t = elf.symbol_table_at(1).unwrap();
         let at = |i: u64| t.section_of(i, &t.get(i).unwrap());
         assert_eq!(at(1), Ok(ShndxKind::Index(0x0001_2345)));
         assert_eq!(at(2), Ok(ShndxKind::Index(5)));
@@ -595,7 +595,7 @@ fn xindex_reads_the_shndx_section() {
 
         let bytes = short.build(&spec);
         let elf = Elf::parse(&bytes).unwrap();
-        let t = elf.symbol_table(1).unwrap();
+        let t = elf.symbol_table_at(1).unwrap();
         assert_eq!(t.section_of(1, &t.get(1).unwrap()), Ok(ShndxKind::Index(3)));
         assert!(matches!(
             t.section_of(3, &t.get(3).unwrap()),
@@ -630,7 +630,7 @@ fn missing_shndx_section_for_escape_is_refused_on_access() {
     for spec in all_specs() {
         let bytes = Img::new(&[S::default(), xindex(1), global(1)]).build(&spec);
         let elf = Elf::parse(&bytes).unwrap();
-        let t = elf.symbol_table(1).unwrap();
+        let t = elf.symbol_table_at(1).unwrap();
         // The table and its other entries read; only the escape fails.
         assert_eq!(t.len(), 3);
         let missing = Err(Error::MissingSection {
@@ -645,7 +645,7 @@ fn missing_shndx_section_for_escape_is_refused_on_access() {
         img.shndx_link = 2;
         let bytes = img.build(&spec);
         let elf = Elf::parse(&bytes).unwrap();
-        let t = elf.symbol_table(1).unwrap();
+        let t = elf.symbol_table_at(1).unwrap();
         assert_eq!(t.section_of(1, &t.get(1).unwrap()), missing);
     }
 }
@@ -658,7 +658,7 @@ fn names_through_sh_link() {
         let img = Img::new(&syms);
         let bytes = img.build(&spec);
         let elf = Elf::parse(&bytes).unwrap();
-        let t = elf.symbol_table(1).unwrap();
+        let t = elf.symbol_table_at(1).unwrap();
         let name = |i: u64| t.name(&t.get(i).unwrap());
         assert_eq!(name(0), Ok(None));
         assert_eq!(name(1), Ok(Some(&b"main"[..])));
@@ -669,14 +669,14 @@ fn names_through_sh_link() {
         let mut other = Img::new(&syms);
         other.link = 3;
         let bytes = other.build(&spec);
-        let t = Elf::parse(&bytes).unwrap().symbol_table(1).unwrap();
+        let t = Elf::parse(&bytes).unwrap().symbol_table_at(1).unwrap();
         assert_eq!(t.name(&t.get(1).unwrap()), Ok(Some(&b"decoy"[..])));
 
         // A name past the table, and an unterminated one, are errors for that symbol.
         let mut bad = Img::new(&[S::default(), global(99), global(6)]);
         bad.strtab = b"\0main\0foo".to_vec();
         let bytes = bad.build(&spec);
-        let t = Elf::parse(&bytes).unwrap().symbol_table(1).unwrap();
+        let t = Elf::parse(&bytes).unwrap().symbol_table_at(1).unwrap();
         assert_eq!(
             t.name(&t.get(1).unwrap()),
             Err(Error::BadStringIndex { index: 99, size: 9 })
@@ -691,7 +691,7 @@ fn names_through_sh_link() {
             let mut none = Img::new(&syms);
             none.link = link;
             let bytes = none.build(&spec);
-            let t = Elf::parse(&bytes).unwrap().symbol_table(1).unwrap();
+            let t = Elf::parse(&bytes).unwrap().symbol_table_at(1).unwrap();
             assert_eq!(
                 t.name(&t.get(1).unwrap()),
                 Err(Error::MissingSection {
@@ -706,7 +706,7 @@ fn names_through_sh_link() {
         let mut wrong = Img::new(&syms);
         wrong.link = 1;
         let bytes = wrong.build(&spec);
-        let t = Elf::parse(&bytes).unwrap().symbol_table(1).unwrap();
+        let t = Elf::parse(&bytes).unwrap().symbol_table_at(1).unwrap();
         assert_eq!(
             t.name(&t.get(1).unwrap()),
             Err(Error::NotStringTable {
@@ -948,8 +948,8 @@ fn second_symtab_is_kept_not_refused() {
         assert_eq!(elf.symtab().unwrap().unwrap().section(), 1);
         assert_eq!(elf.dynsym().unwrap().unwrap().section(), 3);
         // The second of each reads like the first, and nothing is reported about having two.
-        assert_eq!(elf.symbol_table(2).unwrap().len(), 2);
-        assert_eq!(elf.symbol_table(4).unwrap().len(), 2);
+        assert_eq!(elf.symbol_table_at(2).unwrap().len(), 2);
+        assert_eq!(elf.symbol_table_at(4).unwrap().len(), 2);
         assert_eq!(elf.symbol_violations(), Vec::new());
     }
 }

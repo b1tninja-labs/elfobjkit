@@ -32,7 +32,7 @@ pub enum TypeClass {
 
 /// A located header table: where it is and how many entries it holds, already checked against the buffer.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Table {
+pub(crate) struct Table {
     /// File offset of entry 0.
     pub offset: u64,
     /// Bytes between the starts of two entries (at least the structure size).
@@ -186,7 +186,11 @@ impl Header {
     /// [`Error::TooMany`] above `limits.max_program_headers`, [`Error::EntrySize`] when `e_phentsize` is smaller than
     /// a program header of the class, [`Error::OutOfBounds`] when the last structure of the table ends past `bytes`
     /// (the padding that a larger `e_phentsize` puts after it need not be there).
-    pub fn program_table(&self, bytes: &[u8], limits: &Limits) -> Result<Option<Table>, Error> {
+    pub(crate) fn program_table(
+        &self,
+        bytes: &[u8],
+        limits: &Limits,
+    ) -> Result<Option<Table>, Error> {
         if self.phoff == 0 || self.phnum == 0 {
             return Ok(None);
         }
@@ -276,7 +280,11 @@ impl Header {
     /// [`Error::TooMany`] above `limits.max_sections`, [`Error::EntrySize`] when `e_shentsize` is smaller than a
     /// section header of the class, [`Error::OutOfBounds`] when the last structure of the table (or header 0, for the
     /// escape) ends past `bytes`; the padding that a larger `e_shentsize` puts after it need not be there.
-    pub fn section_table(&self, bytes: &[u8], limits: &Limits) -> Result<Option<Table>, Error> {
+    pub(crate) fn section_table(
+        &self,
+        bytes: &[u8],
+        limits: &Limits,
+    ) -> Result<Option<Table>, Error> {
         if self.shoff == 0 {
             return Ok(None);
         }
@@ -331,7 +339,7 @@ impl Header {
     ///
     /// # Errors
     ///
-    /// The errors of [`Header::section_table`], and [`Error::IndexOutOfRange`] when the index is not below the section
+    /// The errors of locating the section header table, and [`Error::IndexOutOfRange`] when the index is not below the section
     /// count (checked here, when names are asked for, not when the header is parsed).
     pub fn section_names_index(&self, bytes: &[u8], limits: &Limits) -> Result<Option<u32>, Error> {
         let index = if self.shstrndx == SHN_XINDEX {

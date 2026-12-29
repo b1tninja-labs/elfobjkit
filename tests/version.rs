@@ -183,19 +183,34 @@ impl Img {
     }
 }
 
-fn defined(name: &'static str, flags: u16) -> VersionRef<'static> {
-    VersionRef::Defined {
-        name: Some(name.as_bytes()),
-        flags,
+/// A `VersionRef` as (kind, name, file, flags): its variants are non-exhaustive, so a test cannot build one.
+type View<'a> = (&'static str, Option<&'a [u8]>, Option<&'a [u8]>, u16);
+
+fn view(v: VersionRef<'_>) -> View<'_> {
+    match v {
+        VersionRef::Local => ("local", None, None, 0),
+        VersionRef::Global => ("global", None, None, 0),
+        VersionRef::Defined { name, flags, .. } => ("defined", name, None, flags),
+        VersionRef::Needed {
+            name, file, flags, ..
+        } => ("needed", Some(name), Some(file), flags),
+        VersionRef::Reserved => ("reserved", None, None, 0),
+        VersionRef::Unknown => ("unknown", None, None, 0),
+        _ => ("new", None, None, 0),
     }
 }
 
-fn needed(name: &'static str, file: &'static str, flags: u16) -> VersionRef<'static> {
-    VersionRef::Needed {
-        name: name.as_bytes(),
-        file: file.as_bytes(),
+fn defined(name: &'static str, flags: u16) -> View<'static> {
+    ("defined", Some(name.as_bytes()), None, flags)
+}
+
+fn needed(name: &'static str, file: &'static str, flags: u16) -> View<'static> {
+    (
+        "needed",
+        Some(name.as_bytes()),
+        Some(file.as_bytes()),
         flags,
-    }
+    )
 }
 
 #[test]
@@ -205,21 +220,25 @@ fn symbols_resolve_in_every_class_and_order() {
         let elf = Elf::parse(&img).unwrap();
         let v = elf.symbol_versions().unwrap().unwrap();
         let want = [
-            (false, VersionRef::Local),
-            (false, VersionRef::Global),
+            (false, view(VersionRef::Local)),
+            (false, view(VersionRef::Global)),
             (false, defined("V1", 0)),
             (true, defined("V2", 2)),
             (false, needed("GLIBC_2", "libc.so.6", 0)),
             (false, needed("GLIBC_3", "libc.so.6", 2)),
             (false, needed("M1", "libm.so.6", 0)),
-            (false, VersionRef::Global),
+            (false, view(VersionRef::Global)),
         ];
         assert_eq!(v.versym().len(), 8);
         assert_eq!(v.versym().section(), S_VERSYM);
         assert_eq!(v.versym().iter().collect::<Vec<_>>(), VERSYM);
         for (i, (hidden, version)) in (0u64..).zip(want) {
             let got = v.get(i).unwrap().unwrap();
-            assert_eq!((got.is_hidden(), got.version), (hidden, version), "{i}");
+            assert_eq!(
+                (got.is_hidden(), view(got.version)),
+                (hidden, version),
+                "{i}"
+            );
             assert_eq!(got.index(), VERSYM[usize::try_from(i).unwrap()] & 0x7fff);
         }
         assert_eq!(v.get(8).unwrap(), None);
@@ -419,9 +438,9 @@ fn a_damaged_chain_keeps_what_it_read_and_reports_the_rest() {
     let img = i.build();
     let elf = Elf::parse(&img).unwrap();
     let v = elf.symbol_versions().unwrap().unwrap();
-    assert_eq!(v.get(2).unwrap().unwrap().version, defined("V1", 0));
+    assert_eq!(view(v.get(2).unwrap().unwrap().version), defined("V1", 0));
     assert_eq!(
-        v.get(6).unwrap().unwrap().version,
+        view(v.get(6).unwrap().unwrap().version),
         needed("M1", "libm.so.6", 0)
     );
     let e = outside("version definition", 10_028, i.verdef.len());
@@ -455,9 +474,10 @@ fn unknown_and_reserved_indices_are_values() {
 fn the_entry_cap_bounds_every_walk() {
     let spec = Spec::elf64();
     let img = Img::new(&spec).build();
-    let low = |n| Limits {
-        max_version_entries: n,
-        ..Limits::default()
+    let low = |n| {
+        let mut limits = Limits::default();
+        limits.max_version_entries = n;
+        limits
     };
     let over = |n: u64| Error::TooMany {
         what: "version entries",
@@ -471,7 +491,7 @@ fn the_entry_cap_bounds_every_walk() {
     let elf = Elf::parse_with(&img, &limits).unwrap();
     let v = elf.symbol_versions().unwrap().unwrap();
     assert_eq!(
-        v.get(5).unwrap().unwrap().version,
+        view(v.get(5).unwrap().unwrap().version),
         needed("GLIBC_3", "libc.so.6", 2)
     );
     assert_eq!(v.get(6), Err(over(7)));
@@ -569,11 +589,8 @@ fn names_need_a_string_table_and_a_name_entry() {
     let elf = Elf::parse(&img).unwrap();
     let v = elf.symbol_versions().unwrap().unwrap();
     assert_eq!(
-        v.get(2).unwrap().unwrap().version,
-        VersionRef::Defined {
-            name: None,
-            flags: 0
-        }
+        view(v.get(2).unwrap().unwrap().version),
+        ("defined", None, None, 0)
     );
     let defs = elf.version_definitions().unwrap().unwrap();
     let d = defs.iter().nth(1).unwrap().unwrap();
@@ -651,9 +668,10 @@ fn each_stated_rule_is_reported() {
 fn every_byte_damaged_and_every_prefix_end_without_panic() {
     for spec in all_specs() {
         let img = Img::new(&spec).build();
-        let limits = Limits {
-            max_version_entries: 64,
-            ..Limits::default()
+        let limits = {
+            let mut limits = Limits::default();
+            limits.max_version_entries = 64;
+            limits
         };
         let run = |img: &[u8]| {
             let Ok(elf) = Elf::parse_with(img, &limits) else {
@@ -1023,7 +1041,7 @@ fn an_unreadable_version_section_is_reported() {
         } else {
             (32, 8, 64)
         };
-        let shoff = usize::try_from(Elf::parse(&img).unwrap().header.shoff).unwrap();
+        let shoff = usize::try_from(Elf::parse(&img).unwrap().header().shoff).unwrap();
         for section in [u64::from(S_STR), S_VERSYM, S_DEF, S_NEED] {
             let mut bad = img.clone();
             let at = shoff + usize::try_from(section).unwrap() * entry + size_at;

@@ -226,7 +226,7 @@ fn info_split_per_class() {
             let img = with_reloc_section(&spec, rela, &entries, 1, 2);
             let (elf, sh) = reloc_section(&img);
             let rs = elf.relocations(&sh).unwrap().unwrap();
-            assert_eq!(rs.len(), infos.len());
+            assert_eq!(rs.len(), infos.len() as u64);
             for (r, &(info, symbol, r_type)) in rs.iter().zip(infos) {
                 assert_eq!(r.info, info);
                 assert_eq!(r.symbol, symbol, "info {info:#x}");

@@ -144,7 +144,7 @@ impl Worst {
         self.check(name, "symbol_versions", len, s);
         for i in 0..DEEP as u64 {
             let s = measure(|| {
-                if let Ok(t) = elf.symbol_table(i) {
+                if let Ok(t) = elf.symbol_table_at(i) {
                     black_box(t.violations());
                 }
             });
@@ -159,7 +159,6 @@ fn err(e: &Error) {
 
 /// Every public reader that does not return violations.
 fn lazy_readers(img: &[u8], limits: &Limits) {
-    black_box(elfobjkit::name());
     black_box(Limits::default());
     free_readers(img);
     match Header::parse(img) {
@@ -172,8 +171,6 @@ fn lazy_readers(img: &[u8], limits: &Limits) {
             ));
             black_box((machine_name(h.machine), osabi_name(h.ident.osabi)));
             black_box(osabi_is_arch_specific(h.ident.osabi));
-            let _ = black_box(h.program_table(img, limits));
-            let _ = black_box(h.section_table(img, limits));
             let _ = black_box(h.section_names_index(img, limits));
         }
         Err(e) => err(&e),
@@ -258,7 +255,7 @@ fn segment_readers(elf: &Elf<'_>) {
     black_box((phs.len(), phs.is_empty(), phs.get(u64::MAX)));
     for (i, ph) in phs.iter().enumerate() {
         black_box((ph.type_name(), ph.type_class(), ph.permissions()));
-        black_box(ph.type_name_for_machine(elf.header.machine));
+        black_box(ph.type_name_for_machine(elf.header().machine));
         let bytes = elf.segment_bytes(&ph);
         if i >= DEEP {
             continue;
@@ -307,12 +304,12 @@ fn section_readers(elf: &Elf<'_>) {
             black_box((c.type_name(), c.size, c.data.len()));
         }
         if let Ok(Some(g)) = elf.group(&sh) {
-            black_box((g.is_comdat(), g.len(), g.is_empty(), g.member(usize::MAX)));
+            black_box((g.is_comdat(), g.len(), g.is_empty(), g.member(u64::MAX)));
             black_box(g.iter().take(WALK).count());
         }
         if let Ok(Some(r)) = elf.relocations(&sh) {
             black_box((r.entry_size(), r.has_addend(), r.len(), r.is_empty()));
-            black_box((r.get(usize::MAX), r.iter().take(WALK).count()));
+            black_box((r.get(u64::MAX), r.iter().take(WALK).count()));
         }
         if i >= DEEP {
             continue;
@@ -350,7 +347,7 @@ fn symbol_readers(elf: &Elf<'_>) {
     }
     let by_index = (0..DEEP as u64)
         .chain([u64::MAX])
-        .map(|i| elf.symbol_table(i).map(Some));
+        .map(|i| elf.symbol_table_at(i).map(Some));
     for t in by_index.chain([elf.symtab(), elf.dynsym()]) {
         let t = match t {
             Ok(Some(t)) => t,
@@ -419,15 +416,15 @@ fn dynamic_readers(elf: &Elf<'_>) {
 
 /// Every cap lifted: what is left is the check against the buffer.
 fn lifted() -> Limits {
-    Limits {
-        max_sections: u64::MAX,
-        max_program_headers: u64::MAX,
-        max_dynamic_entries: u64::MAX,
-        max_notes: u64::MAX,
-        max_scanned_symbols: u64::MAX,
-        max_name_len: u64::MAX,
-        max_version_entries: u64::MAX,
-    }
+    let mut limits = Limits::default();
+    limits.max_sections = u64::MAX;
+    limits.max_program_headers = u64::MAX;
+    limits.max_dynamic_entries = u64::MAX;
+    limits.max_notes = u64::MAX;
+    limits.max_scanned_symbols = u64::MAX;
+    limits.max_name_len = u64::MAX;
+    limits.max_version_entries = u64::MAX;
+    limits
 }
 
 /// Values for any count or size field; a 4-byte field keeps the low half.

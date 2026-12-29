@@ -54,9 +54,10 @@ fn section(sh_type: u32, size: usize) -> Sh {
 
 /// No name cap, so only the search for the last NUL can bound an unterminated lookup.
 fn uncapped() -> Limits {
-    Limits {
-        max_name_len: u64::MAX,
-        ..Limits::default()
+    {
+        let mut limits = Limits::default();
+        limits.max_name_len = u64::MAX;
+        limits
     }
 }
 
@@ -127,11 +128,11 @@ fn symbol_table_for_every_section_does_not_rescan_the_sections() {
                 start.elapsed() < BOUND,
                 "symbol_table() rescans the headers"
             );
-            elf.symbol_table(i).is_ok()
+            elf.symbol_table_at(i).is_ok()
         })
         .count();
     assert_eq!(n, last - 1);
-    let t = elf.symbol_table(last as u64 - 1).unwrap();
+    let t = elf.symbol_table_at(last as u64 - 1).unwrap();
     let sym = t.get(0).unwrap();
     assert_eq!(t.section_of(0, &sym).unwrap(), ShndxKind::Index(7));
 }
@@ -156,9 +157,10 @@ fn symbol_entries_scanned_are_capped_over_all_tables() {
     };
     let img = image(&syms, &[], &[Sh::default(), table, table, table], 0);
     let with = |max_scanned_symbols| {
-        let limits = Limits {
-            max_scanned_symbols,
-            ..Limits::default()
+        let limits = {
+            let mut limits = Limits::default();
+            limits.max_scanned_symbols = max_scanned_symbols;
+            limits
         };
         Elf::parse_with(&img, &limits).unwrap().symbol_violations()
     };
@@ -271,7 +273,7 @@ fn symbol_names_in_an_unterminated_table_fail_in_constant_time() {
     };
     let img = image(&data, &[], &[Sh::default(), syms, strtab], 0);
     let elf = Elf::parse_with(&img, &uncapped()).unwrap();
-    let t = elf.symbol_table(1).unwrap();
+    let t = elf.symbol_table_at(1).unwrap();
     let bad = timed("symbol names", || {
         t.iter().filter(|s| t.name(s).is_err()).count()
     });
@@ -299,9 +301,10 @@ fn many_string_table_headers_do_not_each_scan_the_bytes() {
 #[test]
 fn a_name_above_the_cap_is_an_error() {
     let table = b"\0abc\0abcd\0";
-    let limits = Limits {
-        max_name_len: 3,
-        ..Limits::default()
+    let limits = {
+        let mut limits = Limits::default();
+        limits.max_name_len = 3;
+        limits
     };
     let strtab = section(SHT_STRTAB, table.len());
     let named = |name| Sh {

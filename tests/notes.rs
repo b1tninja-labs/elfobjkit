@@ -541,9 +541,10 @@ fn walk_always_makes_progress() {
 
         // The reader's own cap comes from its Limits.
         let img = image(&spec, SHT_NOTE, &[0; 60]);
-        let lim = Limits {
-            max_notes: 2,
-            ..Limits::default()
+        let lim = {
+            let mut limits = Limits::default();
+            limits.max_notes = 2;
+            limits
         };
         let elf = Elf::parse_with(&img, &lim).unwrap();
         let sh = elf.section_headers().unwrap().get(1).unwrap();

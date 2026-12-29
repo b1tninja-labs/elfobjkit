@@ -506,9 +506,9 @@ fn compare(path: &str, distro: &str, bytes: &[u8]) -> Tally {
         "header",
         "byte order",
         &(big),
-        &matches!(elf.header.ident.data, Data::Msb),
+        &matches!(elf.header().ident.data, Data::Msb),
     );
-    let class64 = elf.header.ident.class == Class::Elf64;
+    let class64 = elf.header().ident.class == Class::Elf64;
     let Ok(shs) = elf.section_headers() else {
         return f.t;
     };
@@ -874,16 +874,11 @@ fn groups(f: &mut File<'_>, elf: &Elf<'_>, l: &Listing) {
             continue;
         };
         f.eq(C, &format!("[{idx}] comdat"), &grp.is_comdat(), &g.comdat);
-        f.eq(
-            C,
-            &format!("[{idx}] member count"),
-            &(grp.len() as u64),
-            &g.declared,
-        );
+        f.eq(C, &format!("[{idx}] member count"), &grp.len(), &g.declared);
         f.eq(
             C,
             &format!("[{idx}] listed members"),
-            &g.members.len(),
+            &(g.members.len() as u64),
             &grp.len(),
         );
         for (k, (m, (gi, gname))) in grp.iter().zip(&g.members).enumerate() {
@@ -899,7 +894,7 @@ fn groups(f: &mut File<'_>, elf: &Elf<'_>, l: &Listing) {
         }
         // The signature: symbol `sh_info` of the table `sh_link`.
         let sig = elf
-            .symbol_table(u64::from(sh.link))
+            .symbol_table_at(u64::from(sh.link))
             .ok()
             .and_then(|t| {
                 let s = t.get(u64::from(sh.info))?;

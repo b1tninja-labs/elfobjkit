@@ -62,8 +62,8 @@ impl Relocations<'_> {
     /// Number of whole entries; bytes after the last whole entry are not listed (and are reported by
     /// [`Elf::relocation_violations`]).
     #[must_use]
-    pub const fn len(&self) -> usize {
-        self.bytes.len() / self.entry_size()
+    pub const fn len(&self) -> u64 {
+        (self.bytes.len() / self.entry_size()) as u64
     }
 
     /// Whether there is no whole entry.
@@ -74,7 +74,8 @@ impl Relocations<'_> {
 
     /// Entry `index`, or `None` past the end.
     #[must_use]
-    pub fn get(&self, index: usize) -> Option<Relocation> {
+    pub fn get(&self, index: u64) -> Option<Relocation> {
+        let index = usize::try_from(index).ok()?;
         let size = self.entry_size();
         let start = index.checked_mul(size)?;
         let entry = self.bytes.get(start..start.checked_add(size)?)?;

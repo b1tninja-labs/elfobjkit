@@ -78,9 +78,10 @@ fn entry(tag: i64, value: u64) -> DynEntry {
 }
 
 fn with_limit(max_dynamic_entries: u64) -> Limits {
-    Limits {
-        max_dynamic_entries,
-        ..Limits::default()
+    {
+        let mut limits = Limits::default();
+        limits.max_dynamic_entries = max_dynamic_entries;
+        limits
     }
 }
 
@@ -450,12 +451,8 @@ fn tag_32_conflict_is_recorded() {
         assert!(!d.get(1).unwrap().is_tag_32_ambiguity());
         assert!(!d.get(2).unwrap().is_tag_32_ambiguity());
         assert_eq!(
-            d.preinit_array(),
-            Some(AddrSize {
-                addr: 0x2000,
-                size: Some(8),
-                entsize: None
-            })
+            d.preinit_array().map(|a| (a.addr, a.size, a.entsize)),
+            Some((0x2000, Some(8), None))
         );
     }
 }
@@ -885,21 +882,16 @@ fn address_size_pairs_returned_unresolved() {
         ];
         let img = section_image(&spec, &entries, None);
         let d = Elf::parse(&img).unwrap().dynamic().unwrap().unwrap();
-        let pair = |addr, size, entsize| {
-            Some(AddrSize {
-                addr,
-                size,
-                entsize,
-            })
-        };
-        assert_eq!(d.rela(), pair(0x1000, Some(0x30), Some(0x18)));
-        assert_eq!(d.rel(), pair(0x2000, Some(0x40), Some(0x8)));
-        assert_eq!(d.jmprel(), pair(0x3000, Some(0x60), None));
+        let parts = |a: Option<AddrSize>| a.map(|a| (a.addr, a.size, a.entsize));
+        let pair = |addr, size, entsize| Some((addr, size, entsize));
+        assert_eq!(parts(d.rela()), pair(0x1000, Some(0x30), Some(0x18)));
+        assert_eq!(parts(d.rel()), pair(0x2000, Some(0x40), Some(0x8)));
+        assert_eq!(parts(d.jmprel()), pair(0x3000, Some(0x60), None));
         assert_eq!(d.init(), Some(0x4000));
         assert_eq!(d.fini(), Some(0x5000));
-        assert_eq!(d.init_array(), pair(0x6000, Some(0x10), None));
-        assert_eq!(d.fini_array(), pair(0x7000, Some(0x20), None));
-        assert_eq!(d.preinit_array(), pair(0x8000, Some(0x30), None));
+        assert_eq!(parts(d.init_array()), pair(0x6000, Some(0x10), None));
+        assert_eq!(parts(d.fini_array()), pair(0x7000, Some(0x20), None));
+        assert_eq!(parts(d.preinit_array()), pair(0x8000, Some(0x30), None));
 
         // Each pair needs its address tag; the size and entry size may be missing (and are then None, not guessed).
         let img = section_image(&spec, &[(8, 0x30), (9, 0x18), (27, 4), (0, 0)], None);
@@ -910,8 +902,8 @@ fn address_size_pairs_returned_unresolved() {
         );
         let img = section_image(&spec, &[(7, 0x1000), (25, 0x6000), (0, 0)], None);
         let d = Elf::parse(&img).unwrap().dynamic().unwrap().unwrap();
-        assert_eq!(d.rela(), pair(0x1000, None, None));
-        assert_eq!(d.init_array(), pair(0x6000, None, None));
+        assert_eq!(parts(d.rela()), pair(0x1000, None, None));
+        assert_eq!(parts(d.init_array()), pair(0x6000, None, None));
         assert_eq!(d.jmprel(), None);
     }
 }

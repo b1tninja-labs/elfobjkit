@@ -9,7 +9,7 @@ the coordinator does that.
 
 State: **M3 is built** (see `ROADMAP.md`, "Mutation record"): on top of M1 and M2, string tables (`strtab`), symbol tables
 (`symbol`), relocation entries (`reloc`), note walks (`note`), the dynamic section and `SysV` hash (`dynamic`), and sections by name
-for `dwarfkit` (`debug`). The Linux and GNU extensions are built too (`gnu`, `gnuhash`, `version`). 79 rows are `[ok]`. Also built: the M4 `measure.*` rows (real files; the gated test is `tests/real.rs`, env `ELFOBJKIT_REAL_DIR`). M4 is done: the derived structure sizes of `docs/sources.md` E2 were confirmed on 5,611 real ELF files
+for `dwarfkit` (`section`). The Linux and GNU extensions are built too (`gnu`, `gnuhash`, `version`). 79 rows are `[ok]`. Also built: the M4 `measure.*` rows (real files; the gated test is `tests/real.rs`, env `ELFOBJKIT_REAL_DIR`). M4 is done: the derived structure sizes of `docs/sources.md` E2 were confirmed on 5,611 real ELF files
 (`docs/sources.md`, "Real files"), and notes are padded by the section's or segment's declared alignment (A3).
 The allocation proof is `elfobjkit-allocprobe/` (`cargo test` there). The real-file tests are `#[ignore]`d: run them with
 `ELFOBJKIT_REAL_DIR` set and `cargo test --test real --test readelf -- --include-ignored`.

@@ -6,10 +6,24 @@ mod common;
 
 use common::Spec;
 use elfobjkit::header::machine_name;
-use elfobjkit::{Error, Header, Limits, TypeClass, Violation};
+use elfobjkit::{Elf, Error, Header, Limits, TypeClass, Violation};
 
 fn lim() -> Limits {
     Limits::default()
+}
+
+/// The number of program headers: `None` when the file has no table.
+fn programs(img: &[u8]) -> Result<Option<u64>, Error> {
+    let elf = Elf::parse(img).unwrap();
+    elf.program_headers()
+        .map(|t| (!t.is_empty()).then(|| t.len()))
+}
+
+/// The number of section headers: `None` when the file has no table.
+fn sections(img: &[u8]) -> Result<Option<u64>, Error> {
+    let elf = Elf::parse(img).unwrap();
+    elf.section_headers()
+        .map(|t| (!t.is_empty()).then(|| t.len()))
 }
 
 #[test]
@@ -151,11 +165,14 @@ fn larger_entry_sizes_are_tolerated() {
         s.shoff = 512;
         s.shnum = 3;
         let img = s.image(512 + 3 * usize::from(sh + 16));
-        let h = Header::parse(&img).unwrap();
-        let p = h.program_table(&img, &lim()).unwrap().unwrap();
-        assert_eq!((p.offset, p.entsize, p.count), (128, ph + 8, 2));
-        let t = h.section_table(&img, &lim()).unwrap().unwrap();
-        assert_eq!((t.offset, t.entsize, t.count), (512, sh + 16, 3));
+        let mut img = img;
+        s.put(&mut img, 128 + usize::from(ph + 8), 6, 4);
+        s.put(&mut img, 512 + 2 * usize::from(sh + 16) + 4, 7, 4);
+        let elf = Elf::parse(&img).unwrap();
+        let p = elf.program_headers().unwrap();
+        assert_eq!((p.len(), p.get(1).unwrap().p_type), (2, 6));
+        let t = elf.section_headers().unwrap();
+        assert_eq!((t.len(), t.get(2).unwrap().sh_type), (3, 7));
     }
 }
 
@@ -170,9 +187,8 @@ fn smaller_entry_size_is_refused_only_when_the_table_is_read() {
         s.shnum = 1;
         let img = s.image(1024);
         // Parsing the header never looks at the entry sizes.
-        let h = Header::parse(&img).unwrap();
         assert_eq!(
-            h.program_table(&img, &lim()),
+            programs(&img),
             Err(Error::EntrySize {
                 what: "program header",
                 got: u64::from(ph - 1),
@@ -180,7 +196,7 @@ fn smaller_entry_size_is_refused_only_when_the_table_is_read() {
             })
         );
         assert_eq!(
-            h.section_table(&img, &lim()),
+            sections(&img),
             Err(Error::EntrySize {
                 what: "section header",
                 got: u64::from(sh - 1),
@@ -191,9 +207,8 @@ fn smaller_entry_size_is_refused_only_when_the_table_is_read() {
         let mut none = s.clone();
         (none.phoff, none.shoff) = (0, 0);
         let img = none.image(1024);
-        let h = Header::parse(&img).unwrap();
-        assert_eq!(h.program_table(&img, &lim()), Ok(None));
-        assert_eq!(h.section_table(&img, &lim()), Ok(None));
+        assert_eq!(programs(&img), Ok(None));
+        assert_eq!(sections(&img), Ok(None));
     }
 }
 
@@ -240,28 +255,30 @@ fn zero_shnum_reads_count_from_shdr0() {
         s.shnum = 0;
         let mut img = s.image(64 + 3 * ent);
         s.put_shdr0(&mut img, 3, 0);
-        let h = Header::parse(&img).unwrap();
-        let t = h.section_table(&img, &lim()).unwrap().unwrap();
-        assert_eq!((t.count, t.escaped), (3, true));
-        assert_eq!(t.violations, vec![Violation::SmallEscapedSectionCount(3)]);
+        assert_eq!(sections(&img), Ok(Some(3)));
+        let small = Elf::parse(&img)
+            .unwrap()
+            .violations()
+            .contains(&Violation::SmallEscapedSectionCount(3));
+        assert!(small);
 
         // The real escape: 0xff00 sections, no violation.
         let n = 0xff00u64;
         let mut img = s.image(64 + 0xff00 * ent);
         s.put_shdr0(&mut img, n, 0);
-        let h = Header::parse(&img).unwrap();
-        let t = h.section_table(&img, &lim()).unwrap().unwrap();
-        assert_eq!((t.count, t.escaped), (n, true));
-        assert_eq!(t.violations, Vec::new());
+        assert_eq!(sections(&img), Ok(Some(n)));
+        let small = Elf::parse(&img)
+            .unwrap()
+            .violations()
+            .contains(&Violation::SmallEscapedSectionCount(n));
+        assert!(!small);
 
         // A non-zero e_shnum is the count and sh_size of header 0 is ignored.
         let mut s2 = s.clone();
         s2.shnum = 2;
         let mut img = s2.image(64 + 2 * ent);
         s2.put_shdr0(&mut img, 99, 0);
-        let h = Header::parse(&img).unwrap();
-        let t = h.section_table(&img, &lim()).unwrap().unwrap();
-        assert_eq!((t.count, t.escaped), (2, false));
+        assert_eq!(sections(&img), Ok(Some(2)));
     }
 }
 
@@ -274,25 +291,23 @@ fn escape_count_beyond_the_buffer_is_refused() {
         // Within the cap but not in the buffer.
         let mut img = s.image(64 + usize::from(s.shentsize));
         s.put_shdr0(&mut img, 1000, 0);
-        let h = Header::parse(&img).unwrap();
         assert!(
             matches!(
-                h.section_table(&img, &lim()),
+                sections(&img),
                 Err(Error::OutOfBounds {
                     what: "section header table",
                     ..
                 })
             ),
             "{:?}",
-            h.section_table(&img, &lim())
+            sections(&img)
         );
         // Above the cap: refused before the buffer is consulted.
         let cap = lim().max_sections;
         let mut img = s.image(64 + usize::from(s.shentsize));
         s.put_shdr0(&mut img, cap + 1, 0);
-        let h = Header::parse(&img).unwrap();
         assert_eq!(
-            h.section_table(&img, &lim()),
+            sections(&img),
             Err(Error::TooMany {
                 what: "sections",
                 count: cap + 1,
@@ -301,11 +316,7 @@ fn escape_count_beyond_the_buffer_is_refused() {
         );
         // Header 0 itself must be in the buffer for the escape to be read.
         let short = s.image(64 + usize::from(s.shentsize) - 1);
-        let h = Header::parse(&short).unwrap();
-        assert!(matches!(
-            h.section_table(&short, &lim()),
-            Err(Error::OutOfBounds { .. })
-        ));
+        assert!(matches!(sections(&short), Err(Error::OutOfBounds { .. })));
     }
     // In ELF64 sh_size is 8 bytes: a count of 2^40 is read whole and refused by the cap.
     let mut s = Spec::elf64();
@@ -313,10 +324,7 @@ fn escape_count_beyond_the_buffer_is_refused() {
     s.shnum = 0;
     let mut img = s.image(128);
     s.put_shdr0(&mut img, 1 << 40, 0);
-    let h = Header::parse(&img).unwrap();
-    assert!(
-        matches!(h.section_table(&img, &lim()), Err(Error::TooMany { count, .. }) if count == 1 << 40)
-    );
+    assert!(matches!(sections(&img), Err(Error::TooMany { count, .. }) if count == 1 << 40));
 }
 
 #[test]
@@ -325,11 +333,9 @@ fn no_section_headers_when_shoff_is_zero() {
         s.shoff = 0;
         s.shnum = 5;
         let img = s.image(512);
-        let h = Header::parse(&img).unwrap();
-        assert_eq!(h.section_table(&img, &lim()), Ok(None));
+        assert_eq!(sections(&img), Ok(None));
         s.shnum = 0;
-        let h = Header::parse(&s.image(512)).unwrap();
-        assert_eq!(h.section_table(&s.image(512), &lim()), Ok(None));
+        assert_eq!(sections(&s.image(512)), Ok(None));
     }
 }
 
@@ -430,11 +436,9 @@ fn no_program_headers_is_valid() {
     for mut s in [Spec::elf32(), Spec::elf64()] {
         // e_phoff 0 with a count, and a count of 0 with an offset: both mean no table (E5).
         (s.phoff, s.phnum) = (0, 3);
-        let h = Header::parse(&s.bytes()).unwrap();
-        assert_eq!(h.program_table(&s.bytes(), &lim()), Ok(None));
+        assert_eq!(programs(&s.bytes()), Ok(None));
         (s.phoff, s.phnum) = (4096, 0);
-        let h = Header::parse(&s.bytes()).unwrap();
-        assert_eq!(h.program_table(&s.bytes(), &lim()), Ok(None));
+        assert_eq!(programs(&s.bytes()), Ok(None));
     }
 }
 
@@ -444,7 +448,7 @@ fn no_section_headers_is_valid() {
         s.shoff = 0;
         s.shnum = 0;
         let h = Header::parse(&s.bytes()).unwrap();
-        assert_eq!(h.section_table(&s.bytes(), &lim()), Ok(None));
+        assert_eq!(sections(&s.bytes()), Ok(None));
         assert_eq!(h.section_names_index(&s.bytes(), &lim()), Ok(None));
     }
 }
@@ -456,12 +460,10 @@ fn table_past_the_buffer_is_refused() {
         s.phnum = 2;
         let end = 100 + 2 * usize::from(ph);
         let ok = s.image(end);
-        let h = Header::parse(&ok).unwrap();
-        assert!(h.program_table(&ok, &lim()).unwrap().is_some());
+        assert!(programs(&ok).unwrap().is_some());
         let short = s.image(end - 1);
-        let h = Header::parse(&short).unwrap();
         assert!(matches!(
-            h.program_table(&short, &lim()),
+            programs(&short),
             Err(Error::OutOfBounds {
                 what: "program header table",
                 offset: 100,
@@ -472,13 +474,8 @@ fn table_past_the_buffer_is_refused() {
         s.shnum = 2;
         let end = 200 + 2 * usize::from(sh);
         let ok = s.image(end.max(100 + 2 * usize::from(ph)));
-        let h = Header::parse(&ok).unwrap();
-        assert!(h.section_table(&ok, &lim()).unwrap().is_some());
+        assert!(sections(&ok).unwrap().is_some());
         let short = s.image(end - 1);
-        let h = Header::parse(&short).unwrap();
-        assert!(matches!(
-            h.section_table(&short, &lim()),
-            Err(Error::OutOfBounds { .. })
-        ));
+        assert!(matches!(sections(&short), Err(Error::OutOfBounds { .. })));
     }
 }
