@@ -1,4 +1,5 @@
-//! `hostile.noio`: the core has no file, network, clock or randomness access, and no unsafe code.
+//! `hostile.noio`: the core has no file, network, clock or randomness access, and no unsafe code. The `elfobj`
+//! command (`src/bin/`) is not the core: it reads files, but holds no unsafe code either.
 
 use std::fs;
 use std::path::Path;
@@ -35,9 +36,19 @@ fn core_has_no_io_and_no_unsafe() {
     let mut files = Vec::new();
     rust_files(&root.join("src"), &mut files);
     assert!(files.len() >= 4, "found only {files:?}");
+    let bin = root.join("src").join("bin");
+    assert!(
+        files.iter().any(|f| f.starts_with(&bin)),
+        "no command source"
+    );
     for f in files {
         let text = fs::read_to_string(&f).unwrap();
-        for tok in FORBIDDEN {
+        let banned = if f.starts_with(&bin) {
+            &["unsafe"][..]
+        } else {
+            FORBIDDEN
+        };
+        for tok in banned {
             assert!(!text.contains(tok), "{} contains `{tok}`", f.display());
         }
     }

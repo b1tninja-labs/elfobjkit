@@ -113,6 +113,7 @@ All from `gnu-gabi.3b83edaacabb.txt` unless another document is named.
 | G14 | Four 4-byte words (`nbuckets`, `symoffset`, bloom word count, bloom shift), then address-sized bloom words, then 4-byte buckets, then 4-byte chain words |
 | G15 | The bloom word is (H / C) & (words - 1), with bits H & (C - 1) and (H >> shift) & (C - 1); C is 32 or 64 and the word count is a power of two |
 | G16 | A bucket holds the `.dynsym` index of its first symbol or 0; symbols are sorted by hash % `nbuckets`; the chain word of symbol i is word i - `symoffset`, its low bit marking the bucket's last |
+| G17 | `DT_FLAGS_1` is 0x6ffffffb. **Not in `gnu-gabi`** (it names the tag, beside `DT_GNU_FLAGS_1`, without the number): read 2027-01-01 from the GNU C Library's installed header `/usr/include/elf.h` (glibc 2.44+r78+gfcfb867c58ab-1, Arch WSL; sha256 `c81533b751ce45e737d91c49a3a2ed5123b0dbc7006259a40ccb3904221847ca`). Only the number is taken; used by the `elfobj` command, which reports the value raw |
 
 The text states no hash table size and nothing about a zero or non-power-of-two bloom word count or a large shift. It gives
 no number for `STT_GNU_IFUNC` and no value for `DF_GNU_1_UNIQUE`. Measured on Arch `/usr` (4,292 hash tables): `symoffset`

@@ -26,6 +26,7 @@ every derived structure size and offset (E2), the note padding unit (A3), the ab
 | M2 (done 2026-12-05) | Program headers and section headers, section bytes, names, groups, compressed-section headers | `phdr.*`, `shdr.*`, `hostile.divzero`, `hostile.truncate` |
 | M3 (done 2026-12-05) | String tables, symbols, relocation entries, notes, the dynamic section, the SysV hash, section bytes for `dwarfkit` | `str.*`, `sym.*`, `rel.*`, `note.*`, `dyn.*`, `hash.*`, `debug.*`, `hostile.loops`, `hostile.alloc` |
 | M4 (done 2026-12-05) | Measurement against real ELF files (Arch Linux under WSL), refusals reviewed, mutation record | `measure.*` |
+| M5 (done 2027-01-01) | The `elfobj` command: `elfobj dynamic --json`, for `initrdkit` (`../initrdkit/docs/creation.md`, "The command contract") | `cli.*` |
 
 M0 is done: the gABI was read in full and the psABI parts it needed in part. What it did not settle is in
 `docs/sources.md` "Not found" (the Linux and GNU extensions) and "Unverified".
@@ -113,6 +114,11 @@ M0 is done: the gABI was read in full and the psABI parts it needed in part. Wha
 | [ok] | `gnuhash.dynamic`: the table is reached from its section and from `DT_GNU_HASH` | G12, E25 | `gnuhash::reached_by_section_and_by_dt_gnu_hash`; `gnuhash::section_and_tag_failures` |
 | [ok] | `gnuhash.violations`: malformed tables are reported by `GnuHash::violations`, not refused | G14 to G16 | `gnuhash::bad_buckets_and_an_unterminated_chain` |
 | [ok] | `measure.gnuhash`: every covered symbol of real files is found through the table | G16 | `gnuhash_real::every_covered_symbol_in_the_directory_is_found` |
+| [ok] | `cli.dynamic`: `elfobj dynamic --json FILE...` writes one line per file, in order, with `format` 1, `path`, `class`, `endian`, `machine`, `osabi`, `type`, `interp`, `soname`, `needed`, `rpath`, `runpath`, `flags_1`, for both classes and byte orders; the facts come from `PT_INTERP` and `PT_DYNAMIC`, never from section headers (M5) | initrdkit `docs/creation.md`; E7, E22, E25, G17 | `cli::every_field_in_contract_order`; `cli::both_classes_and_byte_orders`; `cli::a_file_without_tables_has_nulls_and_an_empty_array`; `cli::the_program_headers_are_read_and_the_section_headers_are_not` |
+| [ok] | `cli.refuse`: a file that cannot be answered for has a line with `path` and `error`, the other files are still read, and the exit is 1: not ELF, not a regular file, a name or segment that cannot be read, or two answers (`PT_INTERP`, `PT_DYNAMIC`, `DT_STRTAB`, `DT_STRSZ`, `DT_SONAME`, `DT_RPATH`, `DT_RUNPATH`, `DT_FLAGS_1` twice) (M5) | E22, E25 | `cli::every_file_gets_its_line_in_order_and_one_refusal_makes_exit_1`; `cli::names_that_cannot_be_read_refuse_the_file`; `cli::two_answers_to_one_question_are_refused` |
+| [ok] | `cli.strings`: output is UTF-8; a string of the file that is not UTF-8 refuses the file, as does a path that is not Unicode; quotes, backslashes, C0, DEL, C1, U+2028 and U+2029 are escaped, so nothing in a file or path can add or split a line (M5) | initrdkit `docs/creation.md` | `cli::strings_are_escaped_and_a_file_cannot_add_a_line`; `cli::a_string_that_is_not_utf8_refuses_the_file_and_names_the_field`; `cli::the_path_is_echoed_as_given_and_escaped`; `cli::a_path_that_is_not_unicode_is_refused`; `json::tests::every_control_and_line_breaking_character_is_escaped` |
+| [ok] | `cli.bounds`: a file over 512 MiB is refused and never read past the cap; one file gives at most 1 MiB of strings; the library's caps on dynamic entries and name length apply; damaged files and a closed output never panic (M5) | docs/sources.md "Hostile-input caps" | `tests::a_source_longer_than_the_cap_is_refused_and_not_read_to_its_end`; `cli::a_file_above_the_size_cap_is_refused`; `cli::one_long_name_repeated_does_not_make_a_long_line`; `cli::a_dynamic_array_above_the_cap_is_refused`; `cli::damaged_files_never_stop_the_command`; `cli::a_closed_output_is_exit_1_and_not_a_panic` |
+| [ok] | `cli.usage`: anything but `dynamic --json [--] FILE...`, `--help` or `--version` is exit 2 with nothing on standard output (M5) | initrdkit `docs/creation.md` | `cli::usage_errors_are_exit_2_with_nothing_on_stdout`; `cli::a_double_dash_ends_the_options`; `cli::help_and_version` |
 
 ## Mutation record
 
@@ -357,6 +363,21 @@ and a cap **before** they size anything: no `Vec::with_capacity`, no `repeat(n)`
 field unchecked; tables are read lazily, one entry at a time, from the borrowed buffer; every `offset + length` is
 `u64` arithmetic compared with the buffer length (`hostile.overflow`).
 
+The `elfobj` command (2027-01-01).
+
+| Row | Mutation | Failed tests |
+|---|---|---|
+| `cli.dynamic` | `DT_FLAGS_1` number; `rpath` read from `runpath`; class and byte order names swapped; the array taken through `Elf::dynamic` | `every_field_in_contract_order`, `both_classes_and_byte_orders`, `the_program_headers_are_read_and_the_section_headers_are_not` |
+| `cli.refuse` | duplicate tags accepted; a second segment accepted; a refusal forgotten by the exit code; the run stopped at the first refusal | `two_answers_to_one_question_are_refused`, `every_file_gets_its_line_in_order_and_one_refusal_makes_exit_1` |
+| `cli.strings` | non-UTF-8 replaced; quote not escaped; only C0 escaped; path written raw; a non-Unicode path read | `a_string_that_is_not_utf8_refuses_the_file_and_names_the_field`, `strings_are_escaped_and_a_file_cannot_add_a_line`, `the_path_is_echoed_as_given_and_escaped`, `a_path_that_is_not_unicode_is_refused` |
+| `cli.bounds` | string budget raised; size cap doubled; the read unbounded; a write error ignored | `one_long_name_repeated_does_not_make_a_long_line`, `a_file_above_the_size_cap_is_refused`, `a_source_longer_than_the_cap_is_refused_and_not_read_to_its_end`, `a_closed_output_is_exit_1_and_not_a_panic` |
+| `cli.usage` | `--json` not required; unknown options taken as files; `--` ignored | `usage_errors_are_exit_2_with_nothing_on_stdout`, `a_double_dash_ends_the_options` |
+| `hostile.noio` | an `unsafe` token in the command's source | `core_has_no_io_and_no_unsafe` |
+
+Real files (2027-01-01, by hand, not a test): `elfobj` over the Arch WSL `/usr/bin` and the `*.so*` files of `/usr/lib` read 4,073 ELF files;
+on every 20th (204) `needed`, `soname`, `rpath`, `runpath` and the presence of `DT_FLAGS_1` matched `readelf -dW`. The refusals were one
+library above 512 MiB (`libtorch_cuda.so`) and files Windows would not open (the Windows driver mount under `/usr/lib/wsl`).
+
 ## Plan for later (recorded, not done at M0)
 
 1. **Measure against real files (M4, `measure.wsl`).** The Arch Linux WSL 2 distribution on this machine holds about
@@ -417,5 +438,6 @@ field unchecked; tables are read lazily, one entry at a time, from the borrowed 
   private (`Header::section_names_index` stays public); `elfobjkit::name` is gone; `symbol_table` is `symbol_table_at`;
   relocation and group indices are `u64`; the `debug` module is `section` and holds `SectionsOfType`. Test ids in this
   file keep the `debug::` prefix of `tests/debug.rs`.
+- **D13, the command.** Done 2027-01-01, decided by the owner: `initrdkit` takes its ELF facts from `elfobj dynamic --json`. `hostile.noio` now covers the library; `src/bin/` does the I/O and still has no `unsafe`. No cargo feature: the command adds no dependency (`pekit` gates its command behind `cli`). Open: `AGENTS.md` invariant 2 still says the crate has no `std::fs`, which is now true of the library only.
 - **D9, registration.** Registering this project in `PORTFOLIO.md` and `projecthub` is the coordinator's step; not done
   here. Since then the GitHub repository was created and `0.0.1` published as a name placeholder.
